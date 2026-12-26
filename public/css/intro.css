@@ -1,0 +1,134 @@
+/* Transición al entrar a un juego: una carta gira mientras carga la página */
+.intro {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--c) 60%, #0c0d1a), #05050c 72%);
+  opacity: 0;
+  transition: opacity .4s;
+}
+.intro.in {
+  opacity: 1;
+}
+.intro.out {
+  opacity: 0;
+  transition: opacity .55s;
+}
+
+.flip {
+  width: min(64vw, 290px);
+  aspect-ratio: 5 / 7;
+  position: relative;
+  transform-style: preserve-3d;
+  transform: rotateY(180deg) scale(.7);
+  transition: transform 1.15s var(--e);
+}
+.intro.in .flip {
+  transform: none;
+}
+
+.face {
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+  backface-visibility: hidden;
+  overflow: hidden;
+  border: 6px solid #e9c46a;
+  box-shadow: 0 36px 90px -24px var(--c);
+}
+
+.back {
+  transform: rotateY(180deg);
+  background: repeating-linear-gradient(45deg, #1b1d3a 0 9px, #272a58 9px 18px);
+}
+
+.front {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(160deg, var(--c), #0c0d1a);
+}
+
+/* Carta aleatoria traída de la API (ocupa toda la carta) */
+.front > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+  filter: none;
+  animation: intro-card-fade .5s ease both;
+}
+
+@keyframes intro-card-fade {
+  from { opacity: 0; transform: scale(1.06); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+/* Logo del juego (solo se ve mientras carga la carta o encima con sombra) */
+.front i {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 78%;
+  max-width: 220px;
+  font-style: normal;
+  pointer-events: none;
+}
+.front i img {
+  position: static;
+  width: 100%;
+  height: auto;
+  max-height: 120px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.75));
+}
+
+/* Si ya cargó la carta de la API, oculta el logo del centro para lucir la carta */
+.front.has-card i {
+  opacity: 0;
+  transition: opacity .35s ease;
+}
+
+.front b {
+  position: absolute;
+  bottom: 12px;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  text-align: center;
+  font: 800 22px 'Bricolage Grotesque', sans-serif;
+  color: #fff;
+  text-shadow: 0 2px 12px #000, 0 0 6px rgba(0, 0, 0, .9);
+}
+
+/* Efectos por juego */
+.fx-spin .flip {
+  transform: rotateY(720deg) scale(.4);
+}
+.fx-burst .flip {
+  transform: scale(.3) rotate(-16deg);
+}
+.fx-burst .back {
+  display: none;
+}
+.fx-burst::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  pointer-events: none;
+}
+.fx-burst.in::after {
+  animation: flash .8s .55s ease-out;
+}
+@keyframes flash {
+  0% { opacity: .9; }
+  100% { opacity: 0; }
+}

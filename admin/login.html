@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Ingresar</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@800&family=DM+Sans:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="/css/base.css"><link rel="stylesheet" href="/css/components.css"></head>
+<body style="display:grid;place-items:center">
+<form class="sec f" id="lf" style="width:min(380px,92vw)"><h2>Administrador</h2><label>Clave<input name="password" type="password" required autofocus></label><button class="btn">Entrar</button><p class="m" id="er"></p></form>
+<script type="module">
+import { api } from '/js/api.js';
+document.getElementById('lf').onsubmit = async e => {
+  e.preventDefault();
+  try { await api('/api/login', 'POST', Object.fromEntries(new FormData(e.target))); location.reload(); }
+  catch (err) { document.getElementById('er').textContent = err.message; }
+};
+</script></body></html>

@@ -1,0 +1,1 @@
+Pon aquí la imagen de la transición de cada juego: mtg.webp, pokemon.webp, ygo.webp, onepiece.webp. Si no existe, se usa una carta de color.

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Oriente TCG</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=DM+Sans:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/layout.css">
+<link rel="stylesheet" href="/css/components.css">
+<link rel="stylesheet" href="/css/intro.css">
+</head>
+<body>
+<div id="bn" class="bn" hidden></div>
+<header>
+  <div class="w">
+    <a class="logo" id="logo" href="#/" aria-label="Oriente TCG">
+      <span class="nav-logo-wrap">
+        <img src="/img/logos/orientetcglogo.jpeg" alt="Oriente TCG" class="nav-logo">
+      </span>
+      <span class="nav-logo-text">Oriente<span>TCG</span></span>
+    </a>
+    <nav>
+      <a href="#/" data-r="">Inicio</a>
+      <a href="#/encargos" data-r="encargos">Encargos</a>
+      <a href="#/vender" data-r="vender">Vende tu carta</a>
+      <button data-a="cart" id="ncart">Carrito (0)</button>
+    </nav>
+  </div>
+  <div class="strip"><div class="w" id="strip"></div></div>
+</header>
+<main class="w" id="app"><div class="em">Cargando tienda…</div></main>
+<footer class="site-footer">
+  <div class="w">
+    <div class="footer-grid">
+      <!-- Columna 1: Marca -->
+      <div class="footer-col footer-col-brand">
+        <a href="#/" class="footer-brand-link" aria-label="Oriente TCG">
+          <span class="footer-logo-wrap">
+            <img src="/img/logos/orientetcglogo.jpeg" alt="Oriente TCG" class="footer-logo">
+          </span>
+          <span class="footer-brand-text">
+            <b>Oriente<span>TCG</span></b>
+            <small>Rionegro, Antioquia</small>
+          </span>
+        </a>
+        <p class="footer-text">
+          Tienda especializada en cartas singles, mazos prearmados y producto sellado.
+          Envíos seguros en sleeve y toploader a toda Colombia.
+        </p>
+        <p class="footer-meta">📍 Precios en pesos colombianos (COP)</p>
+      </div>
+
+      <!-- Columna 2: Enlaces rápidos -->
+      <div class="footer-col">
+        <h4 class="footer-title">Explorar</h4>
+        <ul class="footer-links">
+          <li><a href="#/juego/mtg">Magic: The Gathering</a></li>
+          <li><a href="#/juego/pkm">Pokémon TCG</a></li>
+          <li><a href="#/juego/ygo">Yu-Gi-Oh!</a></li>
+          <li><a href="#/juego/op">One Piece Card Game</a></li>
+        </ul>
+      </div>
+
+      <!-- Columna 3: Atención y Pagos -->
+      <div class="footer-col">
+        <h4 class="footer-title">Atención y Pagos</h4>
+        <ul class="footer-links">
+          <li><a href="#/encargos">Hacer un encargo</a></li>
+          <li><a href="#/vender">Vende tu carta</a></li>
+          <li><a href="https://wa.me/573122905164" target="_blank" rel="noopener">WhatsApp: +57 312 290 5164</a></li>
+        </ul>
+        <div class="footer-payments">
+          <span>Nequi</span>
+          <span>Bancolombia</span>
+          <span>Transferencia</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Barra inferior legal -->
+    <div class="footer-bottom">
+      <p>© 2026 <b>Oriente TCG</b>. Todos los derechos reservados.</p>
+      <p class="footer-legal">
+        Oriente TCG es una tienda independiente y no está afiliada ni respaldada por los fabricantes.
+        Imágenes y datos de Magic vía Scryfall. Magic: The Gathering es marca registrada de Wizards of the Coast;
+        Pokémon de Nintendo / Creatures / GAME FREAK; Yu-Gi-Oh! de Konami; y One Piece Card Game de Bandai.
+      </p>
+    </div>
+  </div>
+</footer>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

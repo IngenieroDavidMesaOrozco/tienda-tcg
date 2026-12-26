@@ -1,0 +1,61 @@
+[
+ {
+  "id": "vd33811e156",
+  "photo": "/uploads/vd33811e156.jpg",
+  "game": "mtg",
+  "name": "Adult Gold Dragon",
+  "set": "Adventures in the Forgotten Realms",
+  "cond": "Usada",
+  "price": "25.000",
+  "who": "quesito",
+  "contact": "3129905164",
+  "note": "",
+  "status": "ofertada",
+  "ts": 1797826753517,
+  "offer": 5000
+ },
+ {
+  "id": "vc1d597af58",
+  "photo": "/uploads/vc1d597af58.jpg",
+  "game": "mtg",
+  "name": "Generic H2 (Embedded)",
+  "set": "Yu-Gi-Oh!",
+  "cond": "Near Mint",
+  "price": "50.000",
+  "who": "quesito",
+  "contact": "3129905164",
+  "note": "RSDCVYBHJ",
+  "status": "comprada",
+  "ts": 1797831953695,
+  "offer": 1
+ },
+ {
+  "id": "v2b05c67eea",
+  "photo": "/uploads/v2b05c67eea.jpg",
+  "game": "mtg",
+  "name": "nissan",
+  "set": "pres",
+  "cond": "Nuevo",
+  "price": "50",
+  "who": "quesito",
+  "contact": "3129905164",
+  "note": "",
+  "status": "rechazada",
+  "ts": 1798090157561,
+  "offer": 1998
+ },
+ {
+  "id": "ve28c0eef4e",
+  "photo": "/uploads/ve28c0eef4e.jpg",
+  "game": "mtg",
+  "name": "saso",
+  "set": "sisi",
+  "cond": "Nuevo",
+  "price": 10,
+  "who": "quesito",
+  "contact": "david.mesa.orozco@gmail.com",
+  "note": "",
+  "status": "nueva",
+  "ts": 1798259709325
+ }
+]

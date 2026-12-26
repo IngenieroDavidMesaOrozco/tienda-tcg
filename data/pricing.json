@@ -1,0 +1,13 @@
+{
+ "mode": "trm",
+ "manualRate": 5000,
+ "margin": 10,
+ "round": 100,
+ "cond": {
+  "NM": 1,
+  "LP": 0.9,
+  "MP": 0.8,
+  "HP": 0.65,
+  "DMG": 0.5
+ }
+}
