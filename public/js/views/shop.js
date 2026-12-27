@@ -106,8 +106,6 @@ const finishBadge = p => p.cat === 'single'
       : '<span style="display:inline-block;margin-left:6px;padding:1px 7px;border-radius:99px;font-size:.7rem;font-weight:600;background:rgba(255,255,255,.1);color:#cbd5e1">Normal</span>')
   : '';
 
-const showGrade = () => state.settings.showGrade !== '0';
-
 function renderFilterBar(game) {
   const types = GAME_FILTERS[game] || [];
   const colors = GAME_COLORS[game] || [];
@@ -360,15 +358,19 @@ const hero = () => {
     return true;
   });
 
+  const primaryCtas = [
+    { key: 'mtg', label: 'Ver Magic', cls: 'btn' },
+    { key: 'pkm', label: 'Ver Pokémon', cls: 'btn g' }
+  ].filter(item => visibleGames.some(([k]) => k === item.key));
+
   return `<section class="hero" style="position:relative;overflow:hidden;border-radius:18px;padding:40px 32px;margin-bottom:18px">
     <div class="hero-bg-layer" style="position:absolute;inset:0;z-index:0;background-size:cover;background-position:center;opacity:0.2;filter:blur(10px);transform:scale(1.1);transition:background-image 0.9s ease;${c0 ? `background-image:url('${esc(c0)}');` : ''}"></div>
     <div style="position:absolute;inset:0;z-index:1;background:linear-gradient(90deg, rgba(10,11,20,0.92) 35%, rgba(10,11,20,0.55) 100%);"></div>
     <div style="position:relative;z-index:2">
       <h1>Tu próxima carta está aquí</h1>
-      <p>Singles y sellados con stock verificado en Oriente TCG.</p>
-      <div class="cta">
-        <a class="btn" href="#/vender">Vende tu carta</a>
-        ${showGrade() ? `<a class="btn g" href="#/gradear">Gradea tus cartas</a>` : ''}
+      <p>Entra directo a nuestras categorías principales.</p>
+      <div class="cta" style="display:flex;gap:10px;flex-wrap:wrap">
+        ${primaryCtas.map(cta => `<a class="${cta.cls}" href="#/juego/${cta.key}">${cta.label}</a>`).join('')}
       </div>
     </div>
     <div class="fan" aria-hidden="true" style="position:relative;z-index:2">
