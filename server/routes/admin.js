@@ -83,6 +83,16 @@ function normalizeProductPatch(raw = {}, existing = null) {
   return out;
 }
 
+function normalizeSettingsPatch(raw = {}) {
+  const picked = pick(raw, SETTING_KEYS);
+  const out = {};
+  for (const [k, v] of Object.entries(picked)) {
+    if (v === undefined) continue;
+    out[k] = typeof v === 'string' ? v.trim() : v;
+  }
+  return out;
+}
+
 (function migrateProductImages() {
   try {
     const list = read('products');
@@ -140,14 +150,15 @@ export async function adminRoutes(q, r, p, b) {
     if (!COLS.includes(col)) return json(r, 404, { error: 'No existe' });
     if (col === 'settings') {
       if (m === 'PUT') {
-        const current = read('settings') || {};
-        const incoming = pick(b || {}, SETTING_KEYS);
-        const merged = { ...current, ...incoming };
+        const current = read('settings');
+        const base = current && typeof current === 'object' && !Array.isArray(current) ? current : {};
+        const merged = { ...base, ...normalizeSettingsPatch(b || {}) };
         write('settings', merged);
         clearCatalogCache();
       }
+      const saved = read('settings');
       return json(r, 200, {
-        ...(read('settings') || {}),
+        ...(saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}),
         wompi: wompiReady(),
         wompiTest: String(config.wompi.pub || '').startsWith('pub_test')
       });
@@ -186,6 +197,7 @@ export async function adminRoutes(q, r, p, b) {
     }
     json(r, 405, { error: 'Método no permitido' });
   } catch (e) {
+    console.error('[adminRoutes error]:', col, m, e);
     json(r, 502, { error: e.message });
   }
 }
