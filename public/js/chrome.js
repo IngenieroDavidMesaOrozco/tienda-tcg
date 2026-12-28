@@ -13,7 +13,11 @@ export function drawChrome() {
   const storeName = (s.store || 'Oriente TCG').trim();
   document.title = storeName.toLowerCase().includes('tcg') ? storeName : `${storeName} TCG`;
 
-  const b = $('#bn'); b.hidden = !s.banner; b.textContent = s.banner || '';
+  const b = $('#bn');
+  if (b) {
+    b.hidden = !s.banner;
+    b.textContent = s.banner || '';
+  }
 
   // Muestra/oculta el botón de encargos según el panel admin
   document.querySelectorAll('nav a').forEach(a => {
@@ -60,14 +64,17 @@ export function drawChrome() {
   }
 
   // Barra de juegos: oculta Yu-Gi-Oh! o One Piece si están desactivados en Ajustes
-  $('#strip').innerHTML = Object.entries(GAMES)
-    .filter(([k]) => {
-      if (k === 'ygo' && s.showYgo === '0') return false;
-      if (k === 'op' && s.showOp === '0') return false;
-      return true;
-    })
-    .map(([k, g]) => `<a href="#/juego/${k}" style="--c:${g.color}" class="${h === '#/juego/' + k ? 'on' : ''}">${g.short}</a>`)
-    .join('');
+  const strip = $('#strip');
+  if (strip) {
+    strip.innerHTML = Object.entries(GAMES)
+      .filter(([k]) => {
+        if (k === 'ygo' && s.showYgo === '0') return false;
+        if (k === 'op' && s.showOp === '0') return false;
+        return true;
+      })
+      .map(([k, g]) => `<a href="#/juego/${k}" style="--c:${g.color}" class="${h === '#/juego/' + k ? 'on' : ''}">${g.short}</a>`)
+      .join('');
+  }
 
   // Si en algún momento vuelve a existir #ft, lo llena sin romper el nuevo footer de index.html
   const ft = $('#ft');
@@ -80,20 +87,20 @@ export function drawChrome() {
 
 // Ocultar el header al bajar y mostrarlo al subir
 let lastScrollY = window.scrollY;
-const headerEl = document.querySelector('header');
 
-if (headerEl) {
-  window.addEventListener('scroll', () => {
-    const currentScrollY = window.scrollY;
+window.addEventListener('scroll', () => {
+  const headerEl = document.querySelector('header');
+  if (!headerEl) return;
 
-    if (currentScrollY < 80) {
-      headerEl.classList.remove('header-hidden');
-    } else if (currentScrollY > lastScrollY) {
-      headerEl.classList.add('header-hidden');
-    } else {
-      headerEl.classList.remove('header-hidden');
-    }
+  const currentScrollY = window.scrollY;
 
-    lastScrollY = currentScrollY;
-  }, { passive: true });
-}
+  if (currentScrollY < 80) {
+    headerEl.classList.remove('header-hidden');
+  } else if (currentScrollY > lastScrollY) {
+    headerEl.classList.add('header-hidden');
+  } else {
+    headerEl.classList.remove('header-hidden');
+  }
+
+  lastScrollY = currentScrollY;
+}, { passive: true });
