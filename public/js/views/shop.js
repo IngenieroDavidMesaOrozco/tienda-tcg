@@ -100,12 +100,6 @@ const GAME_COLORS = {
   ]
 };
 
-const finishBadge = p => p.cat === 'single'
-  ? (p.foil
-      ? '<span style="display:inline-block;margin-left:6px;padding:1px 7px;border-radius:99px;font-size:.7rem;font-weight:700;background:linear-gradient(135deg,#a855f7,#ec4899,#f59e0b);color:#fff">Foil</span>'
-      : '<span style="display:inline-block;margin-left:6px;padding:1px 7px;border-radius:99px;font-size:.7rem;font-weight:600;background:rgba(255,255,255,.1);color:#cbd5e1">Normal</span>')
-  : '';
-
 function renderFilterBar(game) {
   const types = GAME_FILTERS[game] || [];
   const colors = GAME_COLORS[game] || [];
@@ -192,7 +186,7 @@ function cardHtml(p, i) {
     <div class="art" data-open="${esc(p.id)}" style="cursor:pointer">${p.img ? `<div class="${p.foil ? 'is-foil' : ''}"><img src="${esc(p.img)}" alt="${esc(p.name)}" loading="lazy" style="object-fit:contain"></div>` : `<b>${esc(p.name)}</b>`}</div>
     <div class="info">
       <h3 data-open="${esc(p.id)}" style="cursor:pointer">${esc(p.name)}</h3>
-      <p class="m">${esc(g.short)}, ${esc(p.set || '')}${p.num ? ' #' + esc(p.num) : ''}${finishBadge(p)}</p>
+      <p class="m">${esc(g.short)}, ${esc(p.set || '')}${p.num ? ' #' + esc(p.num) : ''}</p>
       <div class="pr"><b>${cop(eff(p))}</b></div>
       <button class="btn" data-a="add:${esc(p.id)}">Agregar</button>
     </div>
@@ -359,25 +353,18 @@ const hero = () => {
   });
 
   const primaryCtas = [
-    {
-      key: 'mtg',
-      label: 'Ver Magic',
-      style: 'background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#ffffff;border:1px solid rgba(167,139,250,.45);box-shadow:0 6px 16px rgba(79,70,229,.22)'
-    },
-    {
-      key: 'pkm',
-      label: 'Ver Pokémon',
-      style: 'background:linear-gradient(135deg,#f59e0b,#eab308);color:#0b0c14;border:1px solid rgba(254,240,138,.55);box-shadow:0 6px 16px rgba(234,179,8,.18)'
-    }
+    { key: 'mtg', label: 'Ver Magic', cls: 'btn' },
+    { key: 'pkm', label: 'Ver Pokémon', cls: 'btn g' }
   ].filter(item => visibleGames.some(([k]) => k === item.key));
 
-  return `<section class="hero" style="position:relative;overflow:hidden;border-radius:18px;padding:44px 36px;margin-bottom:18px;border:1px solid rgba(255,255,255,.08)">
+  return `<section class="hero" style="position:relative;overflow:hidden;border-radius:18px;padding:40px 32px;margin-bottom:18px">
     <div class="hero-bg-layer" style="position:absolute;inset:0;z-index:0;background-size:cover;background-position:center;opacity:0.2;filter:blur(10px);transform:scale(1.1);transition:background-image 0.9s ease;${c0 ? `background-image:url('${esc(c0)}');` : ''}"></div>
-    <div style="position:absolute;inset:0;z-index:1;background:linear-gradient(90deg, rgba(10,11,20,0.94) 38%, rgba(10,11,20,0.55) 100%);"></div>
-    <div style="position:relative;z-index:2;display:flex;flex-direction:column;gap:20px;align-items:flex-start">
-      <h1 style="margin:0;line-height:1.08">Tu próxima carta está aquí</h1>
-      <div class="cta" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
-        ${primaryCtas.map(cta => `<a class="btn hero-cta" href="#/juego/${cta.key}" style="display:inline-flex;align-items:center;justify-content:center;padding:12px 22px;border-radius:12px;font-weight:700;text-decoration:none;transition:transform .16s ease,filter .16s ease,border-color .16s ease;${cta.style}">${cta.label}</a>`).join('')}
+    <div style="position:absolute;inset:0;z-index:1;background:linear-gradient(90deg, rgba(10,11,20,0.92) 35%, rgba(10,11,20,0.55) 100%);"></div>
+    <div style="position:relative;z-index:2">
+      <h1>Tu próxima carta está aquí</h1>
+      <p>Entra directo a nuestras categorías principales.</p>
+      <div class="cta" style="display:flex;gap:10px;flex-wrap:wrap">
+        ${primaryCtas.map(cta => `<a class="${cta.cls}" href="#/juego/${cta.key}">${cta.label}</a>`).join('')}
       </div>
     </div>
     <div class="fan" aria-hidden="true" style="position:relative;z-index:2">
@@ -385,7 +372,8 @@ const hero = () => {
       <i style="--c:#f59e0b;transition:background-image .6s ease;${c1 ? `background-image:url('${esc(c1)}');background-size:cover;background-position:center;` : ''}"></i>
       <i style="--c:#0e8fb0;transition:background-image .6s ease;${c2 ? `background-image:url('${esc(c2)}');background-size:cover;background-position:center;` : ''}"></i>
     </div>
-  </section>`;
+  </section>
+  <section class="tiles">${visibleGames.map(([k, g], i) => `<a class="tile" href="#/juego/${k}" style="--c:${g.color};--i:${i}"><i>${g.emb}</i><b>${g.short}</b><span>${GAME_DESC[k] || ''}</span></a>`).join('')}</section>`;
 };
 
 const gameHero = g => `<section class="ghero" style="--c:${g.color}"><h1>${esc(g.name)}</h1><p>${GAME_DESC[state.game] || ''}</p></section>`;
