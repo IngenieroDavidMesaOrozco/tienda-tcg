@@ -67,6 +67,53 @@ const guard = fn => async (...a) => {
   }
 };
 
+// Modal de confirmación con estilo oscuro (reemplaza window.confirm)
+const confirmModal = ({
+  title = '¿Confirmar acción?',
+  message = '',
+  detail = '',
+  confirmText = 'Confirmar',
+  cancelText = 'Cancelar',
+  danger = false
+}) => new Promise(resolve => {
+  document.getElementById('admin-confirm-modal')?.remove();
+
+  const el = document.createElement('div');
+  el.id = 'admin-confirm-modal';
+  el.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(8,9,18,0.82);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px';
+
+  const accentBg = danger ? 'rgba(239,68,68,.14)' : 'rgba(168,85,247,.16)';
+  const accentBorder = danger ? 'rgba(239,68,68,.35)' : 'rgba(168,85,247,.35)';
+  const accentColor = danger ? '#f87171' : '#c084fc';
+  const btnBg = danger ? '#dc2626' : '#7c3aed';
+  const btnShadow = danger ? '0 4px 14px rgba(220,38,38,.35)' : '0 4px 14px rgba(124,58,237,.35)';
+  const icon = danger ? '🗑️' : '✨';
+
+  el.innerHTML = `
+    <div style="background:#141521;border:1px solid rgba(255,255,255,0.14);border-radius:16px;max-width:410px;width:100%;padding:24px;text-align:center;color:#fff;box-shadow:0 24px 60px rgba(0,0,0,0.65)">
+      <div style="width:52px;height:52px;border-radius:50%;background:${accentBg};border:1px solid ${accentBorder};color:${accentColor};display:flex;align-items:center;justify-content:center;margin:0 auto 14px;font-size:22px">${icon}</div>
+      <h2 style="margin:0 0 8px;font-size:1.25rem;color:#fff">${esc(title)}</h2>
+      ${message ? `<p style="margin:0 0 10px;color:#e2e8f0;font-size:.95rem;line-height:1.5">${esc(message)}</p>` : ''}
+      ${detail ? `<p style="margin:0 0 20px;color:#94a3b8;font-size:.86rem;line-height:1.45">${esc(detail)}</p>` : '<div style="height:12px"></div>'}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <button type="button" data-cancel style="width:100%;padding:11px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.06);color:#fff;font-weight:600;cursor:pointer">${esc(cancelText)}</button>
+        <button type="button" data-ok style="width:100%;padding:11px 14px;border-radius:10px;border:1px solid ${accentBorder};background:${btnBg};color:#fff;font-weight:700;cursor:pointer;box-shadow:${btnShadow}">${esc(confirmText)}</button>
+      </div>
+    </div>`;
+
+  const finish = val => {
+    el.remove();
+    resolve(val);
+  };
+
+  el.addEventListener('click', ev => {
+    if (ev.target === el || ev.target.closest('[data-cancel]')) finish(false);
+    else if (ev.target.closest('[data-ok]')) finish(true);
+  });
+
+  document.body.appendChild(el);
+});
+
 // Convierte un archivo de imagen a Data URL (base64)
 const readFileAsDataURL = file => new Promise((resolve, reject) => {
   const r = new FileReader();
@@ -83,13 +130,6 @@ const waLink = (phone, text) => {
     num = '57' + num;
   }
   return `https://wa.me/${num}?text=${encodeURIComponent(text)}`;
-};
-
-// Doble validación para acciones sensibles del administrador
-const doubleConfirm = (msg1, msg2) => {
-  if (!window.confirm(msg1)) return false;
-  if (!window.confirm(msg2)) return false;
-  return true;
 };
 
 const safeProofSrc = src => {
@@ -167,10 +207,13 @@ document.addEventListener('change', guard(async e => {
         : nextStatus === 'pagado'
           ? 'Se descontará el stock del inventario.'
           : 'Se actualizará el estado del pedido.';
-      const ok = doubleConfirm(
-        `Validación 1/2: ¿Cambiar el pedido ${id} de "${prevStatus}" a "${nextStatus}"?`,
-        `Validación 2/2: Confirmar "${nextStatus}" para ${order?.cust?.name || id}. ${impact}`
-      );
+      const ok = await confirmModal({
+        title: 'Actualizar estado del pedido',
+        message: `¿Cambiar ${order?.cust?.name || id} de "${prevStatus}" a "${nextStatus}"?`,
+        detail: impact,
+        confirmText: 'Sí, actualizar',
+        danger: nextStatus === 'cancelado'
+      });
       if (!ok) {
         e.target.value = prevStatus;
         return;
@@ -303,10 +346,16 @@ document.addEventListener('click', guard(async e => {
   else if (k === 'stk') {
     const p = S.products.find(x => x.id === a);
     const nextStock = Math.max(0, Number(p?.stock || 0) + Number(b || 0));
-    if (nextStock === 0 && !doubleConfirm(
-      `Validación 1/2: ¿Dejar el stock de "${p?.name}" en 0?`,
-      `Validación 2/2: Confirmar stock 0 para "${p?.name}" (dejará de verse en tienda).`
-    )) return;
+    if (nextStock === 0) {
+      const ok = await confirmModal({
+        title: 'Dejar stock en 0',
+        message: `¿Agotar "${p?.name || 'este producto'}"?`,
+        detail: 'Dejará de mostrarse como disponible en la tienda.',
+        confirmText: 'Poner en 0',
+        danger: true
+      });
+      if (!ok) return;
+    }
     await put('products', a, { stock: nextStock });
     await load();
   }
@@ -316,44 +365,47 @@ document.addEventListener('click', guard(async e => {
       el.textContent = '¿Seguro?';
       return;
     }
-    if (!window.confirm('Validación 2/2: ¿Confirmas eliminar este registro permanentemente?')) {
-      el.dataset.c = '';
-      el.textContent = 'Borrar';
-      return;
-    }
+    const ok = await confirmModal({
+      title: '¿Eliminar este registro?',
+      message: 'Esta acción borrará el registro de forma permanente.',
+      detail: 'No podrás recuperarlo después de confirmar.',
+      confirmText: 'Sí, eliminar',
+      danger: true
+    });
+    el.dataset.c = '';
+    el.textContent = 'Borrar';
+    if (!ok) return;
+
     await api(`/api/admin/${a}/${b}`, 'DELETE');
     await load();
     toast('Eliminado');
   }
   else if (k === 'delall') {
     if (!S.products.length) return toast('El inventario ya está vacío');
-    modal.open(`
-      <div style="text-align:center;padding:16px 12px 8px;max-width:360px;margin:0 auto">
-        <div style="width:52px;height:52px;margin:0 auto 14px;border-radius:50%;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.3);display:flex;align-items:center;justify-content:center;color:#f87171">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 6h18"/>
-            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
-            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
-            <line x1="10" y1="11" x2="10" y2="17"/>
-            <line x1="14" y1="11" x2="14" y2="17"/>
-          </svg>
-        </div>
-        <h2 style="margin:0 0 8px;font-size:1.3rem;color:#fff">¿Eliminar todo el inventario?</h2>
-        <p class="m" style="margin:0 0 22px;font-size:.92rem;line-height:1.5">
-          Se borrarán los <b style="color:#f8fafc">${S.products.length} productos</b> registrados.
-        </p>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-          <button type="button" class="btn g" data-a="x" style="width:100%;justify-content:center;padding:11px;border-radius:10px">Cancelar</button>
-          <button type="button" data-a="delall-ok:${esc(a || 'products')}"
-            style="width:100%;padding:11px;border-radius:10px;border:1px solid rgba(239,68,68,.45);background:#dc2626;color:#fff;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(220,38,38,.35)">
-            Eliminar todo
-          </button>
-        </div>
-      </div>
-    `);
+    const ok = await confirmModal({
+      title: '¿Eliminar todo el inventario?',
+      message: `Se borrarán los ${S.products.length} productos registrados.`,
+      detail: 'Esta acción es irreversible y vaciará el catálogo.',
+      confirmText: 'Eliminar todo',
+      danger: true
+    });
+    if (!ok) return;
+
+    await api(`/api/admin/${a || 'products'}`, 'DELETE');
+    S.page = 1;
+    await load();
+    toast('Todos los registros fueron eliminados');
   }
   else if (k === 'delall-ok') {
-    if (!window.confirm(`Validación 2/2: ¿Seguro que deseas borrar TODOS los ${S.products.length} productos?`)) return;
+    const ok = await confirmModal({
+      title: '¿Eliminar todo el inventario?',
+      message: `Se borrarán los ${S.products.length} productos registrados.`,
+      detail: 'Esta acción es irreversible y vaciará el catálogo.',
+      confirmText: 'Eliminar todo',
+      danger: true
+    });
+    if (!ok) return;
+
     await api(`/api/admin/${a || 'products'}`, 'DELETE');
     modal.close();
     S.page = 1;
@@ -392,10 +444,15 @@ document.addEventListener('submit', guard(async e => {
     const game = ['mtg', 'pkm', 'ygo', 'op'].includes(d.game) ? d.game : 'mtg';
     const prev = S.products.find(x => x.id === e.target.dataset.id);
 
-    if (prev && prev.game !== game && !doubleConfirm(
-      `Validación 1/2: ¿Cambiar el juego de "${prev.name}" de ${prev.game} a ${game}?`,
-      `Validación 2/2: Confirmar mover "${prev.name}" a la categoría ${game}.`
-    )) return;
+    if (prev && prev.game !== game) {
+      const ok = await confirmModal({
+        title: 'Cambiar categoría del producto',
+        message: `¿Mover "${prev.name}" de ${prev.game.toUpperCase()} a ${game.toUpperCase()}?`,
+        detail: 'Se actualizará la sección donde aparece la carta.',
+        confirmText: 'Sí, mover'
+      });
+      if (!ok) return;
+    }
 
     await put('products', id, {
       game,
@@ -437,10 +494,14 @@ document.addEventListener('submit', guard(async e => {
       '<button class="btn" data-a="x">Listo</button>'
     );
   } else if (e.target.id === 'prf') {
-    if (!doubleConfirm(
-      'Validación 1/2: ¿Guardar los nuevos parámetros de precios y dólar?',
-      'Validación 2/2: Esto afectará el cálculo de precios en el catálogo.'
-    )) return;
+    const ok = await confirmModal({
+      title: 'Guardar parámetros de precios',
+      message: '¿Aplicar los nuevos ajustes de precios y dólar?',
+      detail: 'Esto recalculará los precios visibles en el catálogo.',
+      confirmText: 'Guardar cambios'
+    });
+    if (!ok) return;
+
     await api('/api/admin/pricing', 'PUT', {
       mode: d.mode,
       manualRate: d.manualRate,
