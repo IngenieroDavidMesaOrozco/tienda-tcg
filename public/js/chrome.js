@@ -63,7 +63,7 @@ export function drawChrome() {
     waBtn.hidden = true;
   }
 
-  // Barra de juegos: oculta Yu-Gi-Oh! o One Piece si están desactivados en Ajustes
+  // Barra de juegos (si existe #strip en el DOM)
   const strip = $('#strip');
   if (strip) {
     strip.innerHTML = Object.entries(GAMES)
@@ -87,20 +87,20 @@ export function drawChrome() {
 
 // Ocultar el header al bajar y mostrarlo al subir
 let lastScrollY = window.scrollY;
+const headerEl = document.querySelector('header');
 
-window.addEventListener('scroll', () => {
-  const headerEl = document.querySelector('header');
-  if (!headerEl) return;
+if (headerEl) {
+  window.addEventListener('scroll', () => {
+    const currentScrollY = window.scrollY;
 
-  const currentScrollY = window.scrollY;
+    if (currentScrollY < 80) {
+      headerEl.classList.remove('header-hidden');
+    } else if (currentScrollY > lastScrollY) {
+      headerEl.classList.add('header-hidden');
+    } else {
+      headerEl.classList.remove('header-hidden');
+    }
 
-  if (currentScrollY < 80) {
-    headerEl.classList.remove('header-hidden');
-  } else if (currentScrollY > lastScrollY) {
-    headerEl.classList.add('header-hidden');
-  } else {
-    headerEl.classList.remove('header-hidden');
-  }
-
-  lastScrollY = currentScrollY;
-}, { passive: true });
+    lastScrollY = currentScrollY;
+  }, { passive: true });
+}
