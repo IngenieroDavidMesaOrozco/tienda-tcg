@@ -11,6 +11,26 @@ import { requestsView, submitRequest, gradeView, submitGrade } from './views/req
 import { sellView, onPhoto, submitSell } from './views/sell.js';
 import { addToCart, changeQty, openCart, submitOrder, updateBadge } from './views/cart.js';
 
+const GAME_BLOCK_MARKERS = [
+  'Tierras, criaturas, hechizos y commander',
+  'Pokémon, entrenadores, energías y ex/V'
+];
+
+function removeLegacyGameCards() {
+  const app = $('#app');
+  if (!app) return;
+
+  app.querySelectorAll('a, div, section, article').forEach(el => {
+    const txt = (el.textContent || '').trim();
+    if (!GAME_BLOCK_MARKERS.some(m => txt.includes(m))) return;
+
+    const target = el.closest('a') || el;
+    if (target && target !== app && txt.length < 220) {
+      target.remove();
+    }
+  });
+}
+
 async function route() {
   const [, a, b] = (location.hash.slice(1) || '/').split('/');
   if (a === 'encargos' && state.settings.showEncargos !== '0') return requestsView();
@@ -26,6 +46,7 @@ async function navigate() {
   const draw = async () => {
     const html = await route();
     $('#app').innerHTML = html;
+    removeLegacyGameCards();
     initCarousels();
     drawChrome();
     scrollTo(0, 0);
