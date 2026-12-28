@@ -6,5 +6,8 @@
     "start": "node --dns-result-order=ipv4first --env-file=.env server/index.js",
     "dev": "node --dns-result-order=ipv4first --watch --env-file=.env server/index.js"
   },
+  "dependencies": {
+    "mysql2": "^3.11.0"
+  },
   "engines": { "node": ">=20.6" }
 }
