@@ -372,8 +372,7 @@ const hero = () => {
       <i style="--c:#f59e0b;transition:background-image .6s ease;${c1 ? `background-image:url('${esc(c1)}');background-size:cover;background-position:center;` : ''}"></i>
       <i style="--c:#0e8fb0;transition:background-image .6s ease;${c2 ? `background-image:url('${esc(c2)}');background-size:cover;background-position:center;` : ''}"></i>
     </div>
-  </section>
-  <section class="tiles">${visibleGames.map(([k, g], i) => `<a class="tile" href="#/juego/${k}" style="--c:${g.color};--i:${i}"><i>${g.emb}</i><b>${g.short}</b><span>${GAME_DESC[k] || ''}</span></a>`).join('')}</section>`;
+  </section>`;
 };
 
 const gameHero = g => `<section class="ghero" style="--c:${g.color}"><h1>${esc(g.name)}</h1><p>${GAME_DESC[state.game] || ''}</p></section>`;
