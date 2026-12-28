@@ -669,3 +669,14 @@ textarea:focus {
 .shop-card [class*="stock"] {
   display: none !important;
 }
+
+/* Ocultar bloque de categorías Magic / Pokémon en el inicio */
+.cats,
+.categories,
+.game-cats,
+.cat-grid,
+[class*="cat-card"],
+[class*="category-card"] {
+  display: none !important;
+}
+
