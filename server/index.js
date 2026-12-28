@@ -7,6 +7,10 @@ import { adminRoutes } from './routes/admin.js';
 import { wompiReady } from './services/wompi.js';
 import { updateRate } from './services/pricing.js';
 import { refreshPrices } from './services/importer.js';
+import { initDb } from './db.js';
+
+
+await initDb();
 
 http.createServer(async (q, r) => {
   try {
