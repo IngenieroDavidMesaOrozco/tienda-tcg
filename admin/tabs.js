@@ -39,6 +39,28 @@ const condOpts = v => CONDS
   .map(k => `<option value="${k}"${k === (v || 'NM') ? ' selected' : ''}>${COND_NAMES[k]}</option>`)
   .join('');
 
+const extractCardUuid = p => {
+  if (p?.sid) return String(p.sid).trim();
+  const raw = p?.img ? String(p.img).trim() : '';
+  const match = raw.match(/\/img\/cards\/([0-9a-f-]{36})\.(?:jpg|jpeg|png|webp)$/i);
+  return match ? match[1] : '';
+};
+
+const scryfallFallbackUrl = p => {
+  const id = extractCardUuid(p);
+  if (!id) return '';
+  return `https://api.scryfall.com/cards/${encodeURIComponent(id)}?format=image&version=normal`;
+};
+
+const resolveThumbSrc = p => {
+  const raw = p?.img ? String(p.img).trim() : '';
+  const fallback = scryfallFallbackUrl(p);
+  if (raw && /^\/img\/cards\/[0-9a-f-]{36}\./i.test(raw) && fallback) {
+    return fallback;
+  }
+  return raw || fallback;
+};
+
 const doneBar = (S, activeCount, doneCount) => `
   <div class="chips" style="margin-bottom:14px">
     <button type="button" class="chip${!S.showDone ? ' on' : ''}" data-a="done:0">Activos (${activeCount})</button>
@@ -78,7 +100,7 @@ const proofHtml = o => {
       ${isPdf
         ? `<div class="thumb-ph" style="padding:10px 14px;border:1px solid var(--ln);border-radius:8px">PDF</div>`
         : `<button type="button" class="thumb-btn" data-a="proof:${esc(o.id)}" title="Ampliar comprobante">
-             <img src="${esc(src)}" alt="Comprobante" style="width:92px;height:92px;object-fit:cover;border-radius:8px;border:1px solid var(--ln);display:block">
+             <img src="${esc(src)}" alt="" style="width:92px;height:92px;object-fit:cover;border-radius:8px;border:1px solid var(--ln);display:block" onerror="this.style.display='none'">
            </button>`}
       <div style="display:flex;flex-direction:column;gap:6px">
         <span class="m">${esc(name)}</span>
@@ -122,14 +144,21 @@ const inventory = S => {
   const fchip = (k, label) =>
     `<button type="button" class="chip${ff === k ? ' on' : ''}" data-a="ff:${k}">${label}</button>`;
 
-  const rows = list.length ? list.map(p => `
+  const rows = list.length ? list.map(p => {
+    const thumbSrc = resolveThumbSrc(p);
+    const fallback = scryfallFallbackUrl(p);
+    const onErr = fallback && thumbSrc !== fallback
+      ? `if(!this.dataset.fb){this.dataset.fb='1';this.src='${esc(fallback)}';}else{this.closest('.thumb-btn')?.replaceWith(Object.assign(document.createElement('div'),{className:'thumb-ph',textContent:'TCG'}));}`
+      : `this.closest('.thumb-btn')?.replaceWith(Object.assign(document.createElement('div'),{className:'thumb-ph',textContent:'TCG'}));`;
+
+    return `
     <tr>
       <td>
         <div class="prod-cell">
-          ${p.img
-            ? `<button type="button" class="thumb-btn" data-a="prev:${esc(p.id)}" title="Ver carta grande"><img class="thumb" src="${esc(p.img)}" alt="${esc(p.name)}" loading="lazy"></button>`
+          ${thumbSrc
+            ? `<button type="button" class="thumb-btn" data-a="prev:${esc(p.id)}" title="Ver carta grande"><img class="thumb" src="${esc(thumbSrc)}" alt="" loading="lazy" onerror="${onErr}"></button>`
             : `<div class="thumb-ph">TCG</div>`}
-          <div>
+          <div style="min-width:0">
             <div class="prod-name">${esc(p.name)}</div>
             <div class="prod-meta">
               <span>${esc(p.set || '-')}${p.num ? ' #' + esc(p.num) : ''}</span>
@@ -160,7 +189,8 @@ const inventory = S => {
           <button type="button" class="btn-del" data-a="del:products:${esc(p.id)}">Borrar</button>
         </div>
       </td>
-    </tr>`).join('')
+    </tr>`;
+  }).join('')
     : `<tr><td colspan="8" style="text-align:center;padding:28px;color:var(--mu)">No hay productos que coincidan con tu búsqueda o filtro.</td></tr>`;
 
   return `
@@ -358,7 +388,7 @@ const offers = S => {
       <p class="m" style="margin:6px 0 0">
         ${esc(f.who || '')} · ${esc(f.contact || '')} · Pide: ${f.price ? cop(f.price) : '-'} · ${when(f.ts)}
       </p>
-      ${f.photo ? `<img src="${esc(f.photo)}" alt="${esc(f.name || '')}" style="max-width:180px;border-radius:8px;margin-top:8px;display:block">` : ''}
+      ${f.photo ? `<img src="${esc(f.photo)}" alt="" style="max-width:180px;border-radius:8px;margin-top:8px;display:block" onerror="this.style.display='none'">` : ''}
       <div class="r" style="margin-top:8px">
         <label>Tu oferta (COP)<input type="number" data-s="offer:${esc(f.id)}" value="${f.offer || ''}"></label>
       </div>
@@ -398,6 +428,7 @@ const settings = S => {
 // Modal de crear / editar producto
 export const productForm = (p, id) => {
   const x = p || {};
+  const prevSrc = resolveThumbSrc(x);
   return `
     <h2>${id ? 'Editar producto' : 'Nuevo producto'}</h2>
     <form class="f" id="pf" data-id="${esc(id || '')}">
@@ -436,7 +467,7 @@ export const productForm = (p, id) => {
         <button type="button" class="btn g" data-a="pick-img">Subir imagen</button>
         <span class="m" id="pf-img-name">${x.img ? esc(x.img) : 'Sin imagen'}</span>
       </div>
-      <img id="pf-img-preview" src="${esc(x.img || '')}" alt="Vista previa" style="max-height:180px;border-radius:8px;display:${x.img ? 'block' : 'none'}">
+      <img id="pf-img-preview" src="${esc(prevSrc)}" alt="" style="max-height:180px;border-radius:8px;display:${prevSrc ? 'block' : 'none'}" onerror="this.style.display='none'">
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
         <button type="button" class="btn g" data-a="x">Cancelar</button>
         <button class="btn">Guardar</button>
