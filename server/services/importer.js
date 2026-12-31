@@ -10,10 +10,27 @@ import { getCardKingdomPrice } from './cardkingdom.js';
 const UA = { 'User-Agent': `TiendaTCG/2.0 (${config.base})`, Accept: 'application/json;q=0.9,*/*;q=0.8' };
 const IMG = path.join(config.publicDir, 'img/cards');
 const wait = ms => new Promise(r => setTimeout(r, ms));
-export const condOf = s => { s = String(s).toLowerCase(); return /near|^nm|mint/.test(s) ? 'NM' : /slight|light|^lp|^sp/.test(s) ? 'LP' : /moder|^mp/.test(s) ? 'MP' : /heav|^hp/.test(s) ? 'HP' : /damag|^dmg|poor/.test(s) ? 'DMG' : 'NM'; };
-const usdFor = (c, f) => { const p = c.prices || {}, v = f === 'foil' ? p.usd_foil : f === 'etched' ? p.usd_etched : p.usd; return v ? +v : null; };
+export const condOf = s => {
+  s = String(s).toLowerCase();
+  return /near|^nm|mint/.test(s) ? 'NM'
+    : /slight|light|^lp|^sp/.test(s) ? 'LP'
+    : /moder|^mp/.test(s) ? 'MP'
+    : /heav|^hp/.test(s) ? 'HP'
+    : /damag|^dmg|poor/.test(s) ? 'DMG'
+    : 'NM';
+};
+const usdFor = (c, f) => {
+  const p = c.prices || {};
+  const v = f === 'foil' ? p.usd_foil : f === 'etched' ? p.usd_etched : p.usd;
+  return v ? +v : null;
+};
 
-async function pool(items, n, fn) { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await fn(items[i++]).catch(() => {}); })); }
+async function pool(items, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: n }, async () => {
+    while (i < items.length) await fn(items[i++]).catch(() => {});
+  }));
+}
 
 async function scryfall(ids) {
   const out = new Map();
@@ -31,7 +48,8 @@ async function scryfall(ids) {
 }
 
 async function saveImage(c) {
-  const url = (c.image_uris || c.card_faces?.[0]?.image_uris || {}).normal; if (!url) return '';
+  const url = (c.image_uris || c.card_faces?.[0]?.image_uris || {}).normal;
+  if (!url) return '';
   fs.mkdirSync(IMG, { recursive: true });
   const f = path.join(IMG, c.id + '.jpg');
   if (!fs.existsSync(f)) {
@@ -43,7 +61,8 @@ async function saveImage(c) {
 }
 
 function upsert(list, incoming, mode) {
-  const byId = new Map(list.map(p => [p.id, p])); let created = 0, updated = 0;
+  const byId = new Map(list.map(p => [p.id, p]));
+  let created = 0, updated = 0;
   for (const p of incoming) {
     const old = byId.get(p.id);
     if (!old) {
@@ -61,13 +80,20 @@ function upsert(list, incoming, mode) {
   return { created, updated };
 }
 
-async function importMagic(rows, mode, warnings) {
+async function importMagic(rows, mode, warnings, stats) {
   const groups = new Map(), now = Date.now();
+  stats.rawRows = rows.length;
+
   for (const r of rows) {
     const qty = parseInt(r.quantity) || 0;
-    if (!r.scryfallid || qty < 1) { warnings.push('Fila omitida: ' + (r.name || '(sin nombre)')); continue; }
+    if (!r.scryfallid || qty < 1) {
+      stats.skippedRows++;
+      warnings.push('Fila omitida: ' + (r.name || '(sin nombre)'));
+      continue;
+    }
     const finish = /etched/i.test(r.foil) ? 'etched' : /foil/i.test(r.foil) ? 'foil' : 'normal';
-    const cond = condOf(r.condition), lang = (r.language || 'en').toLowerCase();
+    const cond = condOf(r.condition);
+    const lang = (r.language || 'en').toLowerCase();
     const key = [r.scryfallid, finish, cond, lang].join('|');
     const g = groups.get(key) || {
       id: r.scryfallid,
@@ -79,7 +105,8 @@ async function importMagic(rows, mode, warnings) {
       addedAt: r.added ? (Date.parse(r.added) || now) : now,
       finish, cond, lang, qty: 0, key
     };
-    g.qty += qty; groups.set(key, g);
+    g.qty += qty;
+    groups.set(key, g);
   }
 
   let cards = new Map();
@@ -122,14 +149,22 @@ async function importMagic(rows, mode, warnings) {
       addedAt: g.addedAt
     });
   }
+  stats.grouped = incoming.length;
+  stats.mergedRows = Math.max(0, stats.rawRows - stats.skippedRows - stats.grouped);
   return incoming;
 }
 
-function importGeneric(rows, game, warnings) {
+function importGeneric(rows, game, warnings, stats) {
   const g = (r, ...ks) => { for (const k of ks) if (r[k]) return r[k]; return ''; };
   const groups = new Map(), now = Date.now();
+  stats.rawRows = rows.length;
+
   for (const r of rows) {
-    const name = g(r, 'productname', 'cardname', 'name'); if (!name) continue;
+    const name = g(r, 'productname', 'cardname', 'name');
+    if (!name) {
+      stats.skippedRows++;
+      continue;
+    }
     const set = g(r, 'setname', 'set', 'expansion', 'edition');
     const num = g(r, 'cardnumber', 'number', 'collectornumber', 'printnumber');
     const variance = g(r, 'variance', 'printing', 'finish', 'foil');
@@ -145,8 +180,10 @@ function importGeneric(rows, game, warnings) {
     e.qty += parseInt(g(r, 'quantity', 'qty', 'count')) || 1;
     groups.set(key, e);
   }
-  if (![...groups.values()].some(e => e.usd)) warnings.push('El archivo no trae precio de mercado en USD: ponles precio fijo en COP a las cartas.');
-  return [...groups.values()].map(e => ({
+  if (![...groups.values()].some(e => e.usd)) {
+    warnings.push('El archivo no trae precio de mercado en USD: ponles precio fijo en COP a las cartas.');
+  }
+  const incoming = [...groups.values()].map(e => ({
     id: 'i' + sha(e.key).slice(0, 10),
     game,
     cat: 'single',
@@ -162,16 +199,33 @@ function importGeneric(rows, game, warnings) {
     src: 'csv',
     addedAt: now
   }));
+  stats.grouped = incoming.length;
+  stats.mergedRows = Math.max(0, stats.rawRows - stats.skippedRows - stats.grouped);
+  return incoming;
 }
 
 export async function importCsv({ csv, game = 'mtg', mode = 'set' }) {
-  const rows = parseCsv(String(csv || '')), warnings = [];
+  const rows = parseCsv(String(csv || ''));
+  const warnings = [];
+  const stats = { rawRows: 0, skippedRows: 0, mergedRows: 0, grouped: 0 };
   if (!rows.length) throw new Error('El archivo está vacío o no es un CSV');
+
   const isMana = 'scryfallid' in rows[0] && 'quantity' in rows[0];
-  const incoming = isMana ? await importMagic(rows, mode, warnings) : importGeneric(rows, game, warnings);
+  const incoming = isMana
+    ? await importMagic(rows, mode, warnings, stats)
+    : importGeneric(rows, game, warnings, stats);
   if (!incoming.length) throw new Error('No encontré cartas en el archivo. Revisa que tenga una columna Name y Quantity.');
-  const list = read('products'), res = upsert(list, incoming, mode); write('products', list);
-  return { ...res, source: isMana ? "" : 'CSV genérico', warnings };
+
+  const list = mode === 'replace' ? [] : read('products');
+  const res = upsert(list, incoming, mode);
+  write('products', list);
+  return {
+    ...res,
+    ...stats,
+    totalAfterImport: list.length,
+    source: isMana ? 'manabox' : 'CSV genérico',
+    warnings
+  };
 }
 
 export function exportCsv() {
@@ -193,15 +247,20 @@ export function exportCsv() {
 }
 
 export async function fillImages(limit = 60) {
-  const list = read('products'); let n = 0;
+  const list = read('products');
+  let n = 0;
   for (const p of list.filter(x => x.game === 'mtg' && x.cat === 'single' && !x.img).slice(0, limit)) {
     try {
       const r = await fetch('https://api.scryfall.com/cards/named?fuzzy=' + encodeURIComponent(p.name), { headers: UA });
-      if (r.ok) { const img = await saveImage(await r.json()); if (img) { p.img = img; n++; } }
+      if (r.ok) {
+        const img = await saveImage(await r.json());
+        if (img) { p.img = img; n++; }
+      }
     } catch {}
     await wait(600);
   }
-  write('products', list); return n;
+  write('products', list);
+  return n;
 }
 
 export async function refreshPrices() {
