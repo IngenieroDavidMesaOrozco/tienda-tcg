@@ -284,7 +284,6 @@ function cardHtml(p, i = 0) {
   const g = GAMES[p.game] || { short: '', color: '#444' };
   const imgSrc = resolveCardImg(p);
   const fallback = scryfallFallbackUrl(p);
-  const isApi = Boolean(p._extra || p.encargo || p.source === 'api');
   const onErr = fallback && imgSrc !== fallback
     ? `if(!this.dataset.fb){this.dataset.fb='1';this.src='${esc(fallback)}';}else{this.closest('.art')?.classList.add('img-broken');this.remove();}`
     : `this.closest('.art')?.classList.add('img-broken');this.remove();`;
@@ -293,9 +292,9 @@ function cardHtml(p, i = 0) {
     <div class="art" data-open="${esc(p.id)}" style="cursor:pointer">${imgSrc ? `<div class="${p.foil ? 'is-foil' : ''}"><img src="${esc(imgSrc)}" alt="${esc(p.name)}" loading="lazy" style="object-fit:contain" onerror="${onErr}"></div>` : `<b>${esc(p.name)}</b>`}</div>
     <div class="info">
       <h3 data-open="${esc(p.id)}" style="cursor:pointer">${esc(p.name)}</h3>
-      <p class="m">${esc(g.short)}, ${esc(p.set || '')}${p.num ? ' #' + esc(p.num) : ''}${isApi ? ' · Encargo' : ''}</p>
+      <p class="m">${esc(g.short)}, ${esc(p.set || '')}${p.num ? ' #' + esc(p.num) : ''}</p>
       <div class="pr"><b>${cop(eff(p))}</b></div>
-      <button type="button" class="btn${isApi ? ' g' : ''}" data-add-card="${esc(p.id)}">${isApi ? 'Encargar' : 'Agregar'}</button>
+      <button type="button" class="btn" data-add-card="${esc(p.id)}">Agregar</button>
     </div>
   </article>`;
 }
@@ -522,7 +521,6 @@ function openCardModal(p) {
   document.getElementById('card-modal')?.remove();
   const g = GAMES[p.game] || { short: '', color: '#444' };
   const imgSrc = resolveCardImg(p);
-  const isApi = Boolean(p._extra || p.encargo || p.source === 'api');
 
   const twin = state.products.find(x =>
     x.id !== p.id &&
@@ -552,10 +550,9 @@ function openCardModal(p) {
         <span style="font-size:.82rem;color:#cbd5e1;text-transform:uppercase;letter-spacing:.6px">${esc(g.short)} - ${esc(p.set)}${p.num ? ' #' + esc(p.num) : ''}</span>
         <h2 style="margin:0;font-size:1.55rem;line-height:1.2;color:#fff">${esc(p.name)}</h2>
         <p style="margin:0;color:#e2e8f0;font-size:.95rem">${p.type ? esc(p.type) : (p.cat === 'single' ? (p.foil ? 'Foil' : 'Normal') + ' - ' + esc(p.lang || 'EN') : 'Sellado')}${p.cond ? ' - ' + esc(p.cond) : ''}</p>
-        ${isApi ? `<p style="margin:0;color:#facc15;font-size:.88rem">Encargo externo: no está en inventario local; se notificará al confirmar.</p>` : ''}
         ${twin ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0">${variantBox(p, true)}${variantBox(twin, false)}</div>` : ''}
         <div style="font-size:1.5rem;margin:8px 0;color:#fff">${p.disc ? `<s style="opacity:.5;font-size:1.05rem;margin-right:8px">${cop(p.price)}</s>` : ''}<b>${cop(eff(p))}</b></div>
-        <button type="button" class="btn" data-add-card="${esc(p.id)}" data-close style="padding:12px 18px;font-size:1rem">${isApi ? 'Agregar como encargo' : 'Agregar al carrito'}</button>
+        <button type="button" class="btn" data-add-card="${esc(p.id)}" data-close style="padding:12px 18px;font-size:1rem">Agregar al carrito</button>
       </div>
     </div>`;
   el.addEventListener('click', e => {
