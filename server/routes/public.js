@@ -12,6 +12,8 @@ import { priceOf } from '../services/pricing.js';
 import { createRequest, markDeposit } from '../services/requests.js';
 import { searchExternal } from '../services/catalog.js';
 
+const UPLOADS_DIR = path.join(config.dataDir, 'uploads');
+
 export async function publicRoutes(q, r, p, b) {
   const m = q.method, ok = o => { json(r, 200, o); return true; };
   if (p === '/api/products') return ok(read('products').map(x => ({ ...x, price: priceOf(x) })));
@@ -33,7 +35,7 @@ export async function publicRoutes(q, r, p, b) {
     const game = (u.searchParams.get('game') || 'mtg').toLowerCase();
     const term = u.searchParams.get('q') || '';
     const type = u.searchParams.get('type') || 'all';
-    const page = Number(u.searchParams.get('page')) || 1;
+    const page = Math.max(1, Number(u.searchParams.get('page')) || 1);
     const cards = await searchExternal(game, term, type, page);
     return ok(cards);
   }
@@ -49,22 +51,37 @@ export async function publicRoutes(q, r, p, b) {
   if (p === '/api/orders') { const o = createOrder(b); json(r, o.error ? 400 : 200, o); return true; }
   if (p === '/api/requests') { const x = createRequest(b); json(r, x.error ? 400 : 200, x); return true; }
   if (p === '/api/sell') {                                // el cliente ofrece una carta con foto
-    const mt = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(b.photo || '');
+    const mt = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(b?.photo || '');
     if (!mt) { json(r, 400, { error: 'Falta la foto de la carta' }); return true; }
-    const id = uid('v'), name = `${id}.${mt[1] === 'jpeg' ? 'jpg' : mt[1]}`;
-    fs.writeFileSync(`${config.dataDir}/uploads/${name}`, Buffer.from(mt[2], 'base64'));
-    write('offers', [...read('offers'), { id, photo: '/uploads/' + name, ...pick(b, ['game', 'name', 'set', 'cond', 'price', 'who', 'contact', 'note']), status: 'nueva', ts: Date.now() }]);
+    const buf = Buffer.from(mt[2], 'base64');
+    if (buf.length > 6e6) { json(r, 400, { error: 'La foto supera los 6 MB' }); return true; }
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    const id = uid('v'), ext = mt[1] === 'jpeg' ? 'jpg' : mt[1], name = `${id}.${ext}`;
+    fs.writeFileSync(path.join(UPLOADS_DIR, name), buf);
+    write('offers', [
+      ...read('offers'),
+      {
+        id,
+        photo: '/uploads/' + name,
+        ...pick(b || {}, ['game', 'name', 'set', 'cond', 'price', 'who', 'contact', 'note']),
+        status: 'nueva',
+        ts: Date.now()
+      }
+    ]);
     return ok({ ok: 1 });
   }
   if (p === '/api/login') {
-    const c = login(b.password);
+    const c = login(b?.password);
     if (!c) { json(r, 401, { error: 'Clave incorrecta' }); return true; }
     json(r, 200, { ok: 1 }, { 'Set-Cookie': c }); return true;
   }
   if (p === '/api/logout') { json(r, 200, { ok: 1 }, { 'Set-Cookie': logout(q) }); return true; }
   if (p === '/api/wompi') {                               // Wompi nos avisa aquí cuando un pago se aprueba
-    const t = b.data?.transaction;
-    if (verifyEvent(b) && t?.status === 'APPROVED') { if (t.reference.startsWith('r')) markDeposit(t.reference); else updateOrder(t.reference, { status: 'pagado' }); }
+    const t = b?.data?.transaction;
+    if (verifyEvent(b) && t?.status === 'APPROVED') {
+      if (String(t.reference || '').startsWith('r')) markDeposit(t.reference);
+      else updateOrder(t.reference, { status: 'pagado' });
+    }
     return ok({});
   }
   return false;
