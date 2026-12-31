@@ -31,7 +31,7 @@ const gbadge = k => {
   const cls = { mtg: 'b-mtg', pkm: 'b-pkm', ygo: 'b-ygo', op: 'b-op' }[k] || 'b-def';
   return `<span class="b ${cls}">${esc(gname(k))}</span>`;
 };
-const when = x => new Date(x).toLocaleString('es-CO');
+const when = x => new Date(x || Date.now()).toLocaleString('es-CO');
 export const gopts = v => Object.entries(GAMES)
   .map(([k, g]) => `<option value="${k}"${k == v ? ' selected' : ''}>${g.short}</option>`)
   .join('');
@@ -224,7 +224,7 @@ const inventory = S => {
 // 2. Pestaña: Importar CSV
 const importTab = () => `
   <form class="f" id="imf">
-    <p class="m">ManaBox: pestaña Colección, menú de arriba a la derecha, Exportar. Collectr y otras apps: exporta el CSV y súbelo aquí. Cada combinación de carta, estado y foil queda como un producto con su stock.</p>
+    <p class="m">ManaBox: pestaña Colección, menú de arriba a la derecha, Exportar. Collectr y otras apps: exporta el CSV y súbelo aquí. Los archivos grandes (5,000+ filas) se importan automáticamente por lotes.</p>
     <label>Archivo CSV<input type="file" name="file" accept=".csv,text/csv" required></label>
     <div class="r">
       <label>Juego (si no es ManaBox)<select name="game">${gopts('pkm')}</select></label>
@@ -232,6 +232,7 @@ const importTab = () => `
         <select name="mode">
           <option value="set">Reemplazar el stock con lo del archivo</option>
           <option value="add">Sumar al stock actual</option>
+          <option value="replace">Vaciar inventario y cargar solo este archivo</option>
         </select>
       </label>
     </div>
@@ -241,7 +242,7 @@ const importTab = () => `
 
 // 3. Pestaña: Precios y dólar
 const pricingTab = S => {
-  const c = S.pricing;
+  const c = S.pricing || { cond: {} };
   return `
     <form class="f" id="prf">
       <p>Dólar en uso: <b>${cop(c.rate)}</b> por USD. ${c.trm?.date ? 'Última TRM oficial: ' + cop(c.trm.value) + ' (' + c.trm.date + ').' : 'Todavía no se ha descargado la TRM.'}</p>
@@ -253,21 +254,21 @@ const pricingTab = S => {
           </select>
         </label>
         <label>Dólar manual (COP)
-          <input name="manualRate" type="number" step="1" value="${c.manualRate}">
+          <input name="manualRate" type="number" step="1" value="${c.manualRate ?? ''}">
         </label>
       </div>
       <div class="r">
         <label>Tu margen sobre el precio (%)
-          <input name="margin" type="number" step="0.5" value="${c.margin}">
+          <input name="margin" type="number" step="0.5" value="${c.margin ?? 0}">
         </label>
         <label>Redondear a (COP)
-          <input name="round" type="number" min="1" value="${c.round}">
+          <input name="round" type="number" min="1" value="${c.round ?? 100}">
         </label>
       </div>
       <p class="m">¿Qué porcentaje del precio cobrar según el estado? 100% = precio completo, 90% = 10% menos, 65% = muy usada, 50% = mitad de precio.</p>
       <div class="r">
         ${CONDS.map(k => {
-          const pct = Math.round((Number(c.cond[k]) || 0) * 100);
+          const pct = Math.round((Number(c.cond?.[k]) || 0) * 100);
           return `<label>${COND_LABELS[k]} (%)<input name="c_${k}" type="number" min="1" max="150" step="1" value="${pct}"></label>`;
         }).join('')}
       </div>
@@ -282,7 +283,7 @@ const pricingTab = S => {
 
 // 4. Pestaña: Pedidos
 const orders = S => {
-  const sorted = [...S.orders].sort((a, b) => b.ts - a.ts);
+  const sorted = [...S.orders].sort((a, b) => (b.ts || 0) - (a.ts || 0));
   const doneList = sorted.filter(o => ORDER_DONE.includes(o.status));
   const activeList = sorted.filter(o => !ORDER_DONE.includes(o.status));
   const list = S.showDone ? doneList : activeList;
@@ -297,256 +298,173 @@ const orders = S => {
         </span>
       </div>
       <p class="m" style="margin:6px 0 0">
-        ${esc(o.cust?.phone || '')}, ${esc(o.cust?.email || '')}, ${esc(o.cust?.city || 'Oriente TCG')}, ${esc(o.cust?.addr || '')}<br>
-        Pago: ${esc(o.pay || '')}, ${when(o.ts)}<br>
-        ${(o.items || []).map(i => i.qty + ' x ' + esc(i.name)).join(', ')}
+        ${esc(o.cust?.phone || '')}, ${esc(o.cust?.email || '')}, ${esc(o.cust?.city || 'Oriente TCG')} · ${when(o.ts)}
+      </p>
+      <p class="m" style="margin:6px 0 0">
+        ${(o.items || []).map(i => `${i.qty || 1}x ${esc(i.name)}`).join(', ')}
       </p>
       ${proofHtml(o)}
-    </div>`).join('')
-    : `<div class="em">${S.showDone ? 'No hay pedidos finalizados aún.' : 'No hay pedidos activos pendientes.'}</div>`;
+    </div>`).join('') : '<p class="m">No hay pedidos en esta vista.</p>';
 
-  return doneBar(S, activeList.length, doneList.length) + body +
-    '<p class="m">Al marcar "pagado" se descuenta el stock y el pedido pasa a Finalizados. Con Wompi configurado se marca solo.</p>';
+  return `${doneBar(S, activeList.length, doneList.length)}${body}`;
 };
 
 // 5. Pestaña: Encargos
 const requests = S => {
-  const sorted = [...S.requests].sort((a, b) => b.ts - a.ts);
+  const sorted = [...S.requests].sort((a, b) => (b.ts || 0) - (a.ts || 0));
   const doneList = sorted.filter(r => REQ_DONE.includes(r.status));
   const activeList = sorted.filter(r => !REQ_DONE.includes(r.status));
   const list = S.showDone ? doneList : activeList;
 
-  const body = list.length ? list.map(r => {
-    const deposit = Number(r.deposit) || 0;
-    const quote = Number(r.quote) || 0;
-    const balance = Math.max(0, quote - deposit);
-
-    return `
+  const body = list.length ? list.map(r => `
     <div class="card-item" style="${S.showDone ? 'opacity:.85' : ''}">
       <div class="row">
-        <span>
-          <b>${esc(r.qty)} x ${esc(r.name)}${REQ_DONE.includes(r.status) ? doneBadge(r.status) : ''}</b><br>
-          <span class="m">
-            ${gname(r.game)}, ${esc(r.set)}, ${esc(r.who)}, ${esc(r.contact)}<br>
-            ${esc(r.note)}<br>
-            Abono: <b>${cop(deposit)}</b> (${esc(r.pay || '-')})
-            ${quote ? `<br>Cotización ${cop(quote)}, saldo ${cop(balance)}` : ''}
-          </span>
-        </span>
-        <span class="f">
+        <b>${esc(r.qty || 1)}x ${esc(r.name || '')} ${gbadge(r.game)}${REQ_DONE.includes(r.status) ? doneBadge(r.status) : ''}</b>
+        <span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <select data-s="requests:${esc(r.id)}">${opts(RST, r.status)}</select>
-          <input type="number" min="0" placeholder="Cotización COP" value="${esc(r.quote)}" data-s="quote:${esc(r.id)}">
-          <button type="button" class="btn" style="background:#25D366;color:#052e16;border:none;padding:8px 12px;font-size:.85rem;justify-content:center" data-a="wa:requests:${esc(r.id)}">Avisar por WhatsApp</button>
+          <button type="button" class="btn" style="background:#25D366;color:#052e16;border:none;padding:8px 12px;font-size:.85rem" data-a="wa:requests:${esc(r.id)}">Avisar por WhatsApp</button>
         </span>
       </div>
-    </div>`;
-  }).join('')
-    : `<div class="em">${S.showDone ? 'No hay encargos finalizados aún.' : 'No hay encargos activos.'}</div>`;
+      <p class="m" style="margin:6px 0 0">
+        ${esc(r.who || '')} · ${esc(r.contact || '')} · ${when(r.ts)}
+      </p>
+      <div class="r" style="margin-top:8px">
+        <label>Cotización (COP)<input type="number" data-s="quote:${esc(r.id)}" value="${r.quote || ''}"></label>
+        <label>Estado abono
+          <select data-s="deposit:${esc(r.id)}">${opts(['pendiente', 'abonado', 'verificado'], r.depositStatus || 'pendiente')}</select>
+        </label>
+      </div>
+    </div>`).join('') : '<p class="m">No hay encargos en esta vista.</p>';
 
-  return doneBar(S, activeList.length, doneList.length) + body;
+  return `${doneBar(S, activeList.length, doneList.length)}${body}`;
 };
 
-// 6. Pestaña: Cartas ofrecidas
+// 6. Pestaña: Ofertas de venta
 const offers = S => {
-  const sorted = [...S.offers].sort((a, b) => b.ts - a.ts);
-  const doneList = sorted.filter(o => OFFER_DONE.includes(o.status));
-  const activeList = sorted.filter(o => !OFFER_DONE.includes(o.status));
+  const sorted = [...S.offers].sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  const doneList = sorted.filter(f => OFFER_DONE.includes(f.status));
+  const activeList = sorted.filter(f => !OFFER_DONE.includes(f.status));
   const list = S.showDone ? doneList : activeList;
 
-  const body = list.length ? list.map(o => `
+  const body = list.length ? list.map(f => `
     <div class="card-item" style="${S.showDone ? 'opacity:.85' : ''}">
       <div class="row">
-        <div class="of">
-          <a href="${esc(o.photo)}" target="_blank" rel="noopener"><img src="${esc(o.photo)}" alt="${esc(o.name)}"></a>
-          <span>
-            <b>${esc(o.name)}${OFFER_DONE.includes(o.status) ? doneBadge(o.status) : ''}</b><br>
-            <span class="m">
-              ${gname(o.game)}, ${esc(o.set)}, ${esc(COND_NAMES[o.cond] || o.cond)}<br>
-              Pide: ${o.price ? cop(o.price) : 'sin precio'}<br>
-              ${esc(o.who)}, ${esc(o.contact)}<br>
-              ${esc(o.note)}
-            </span>
-          </span>
-        </div>
-        <span class="f">
-          <select data-s="offers:${esc(o.id)}">${opts(VST, o.status)}</select>
-          <input type="number" min="0" placeholder="Tu oferta COP" value="${esc(o.offer)}" data-s="offer:${esc(o.id)}">
-          <button type="button" class="btn" style="background:#25D366;color:#052e16;border:none;padding:8px 12px;font-size:.85rem;justify-content:center" data-a="wa:offers:${esc(o.id)}">Enviar oferta por WhatsApp</button>
+        <b>${esc(f.name || '')} ${gbadge(f.game)}${OFFER_DONE.includes(f.status) ? doneBadge(f.status) : ''}</b>
+        <span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <select data-s="offers:${esc(f.id)}">${opts(VST, f.status)}</select>
+          <button type="button" class="btn" style="background:#25D366;color:#052e16;border:none;padding:8px 12px;font-size:.85rem" data-a="wa:offers:${esc(f.id)}">Avisar por WhatsApp</button>
         </span>
       </div>
-    </div>`).join('')
-    : `<div class="em">${S.showDone ? 'No hay cartas ofrecidas finalizadas aún.' : 'No hay cartas ofrecidas pendientes por revisar.'}</div>`;
+      <p class="m" style="margin:6px 0 0">
+        ${esc(f.who || '')} · ${esc(f.contact || '')} · Pide: ${f.price ? cop(f.price) : '-'} · ${when(f.ts)}
+      </p>
+      ${f.photo ? `<img src="${esc(f.photo)}" alt="${esc(f.name || '')}" style="max-width:180px;border-radius:8px;margin-top:8px;display:block">` : ''}
+      <div class="r" style="margin-top:8px">
+        <label>Tu oferta (COP)<input type="number" data-s="offer:${esc(f.id)}" value="${f.offer || ''}"></label>
+      </div>
+    </div>`).join('') : '<p class="m">No hay ofertas en esta vista.</p>';
 
-  return doneBar(S, activeList.length, doneList.length) + body;
+  return `${doneBar(S, activeList.length, doneList.length)}${body}`;
 };
 
 // 7. Pestaña: Ajustes
 const settings = S => {
-  const st = S.settings || {};
+  const s = S.settings || {};
+  const chk = (k, label) => `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="${k}" value="1"${s[k] === '1' || s[k] === 1 || s[k] === true ? ' checked' : ''}>${label}</label>`;
   return `
-  <form class="f" id="sf" style="display:flex;flex-direction:column;gap:16px">
-
-    <div class="card-item" style="padding:18px;border:1px solid var(--ln);border-radius:12px;background:rgba(255,255,255,.02)">
-      <h3 style="margin:0 0 12px;font-size:1.05rem">1. Información general</h3>
+    <form class="f" id="sf">
       <div class="r">
-        <label>Nombre de la tienda
-          <input name="store" value="${esc(st.store || '')}" placeholder="Ej: Oriente TCG">
-        </label>
-        <label>WhatsApp (con código de país)
-          <input name="wa" value="${esc(st.wa || '')}" placeholder="Ej: 573122905164">
-        </label>
+        <label>Nombre tienda<input name="store" value="${esc(s.store || 'Oriente TCG')}"></label>
+        <label>Banner<input name="banner" value="${esc(s.banner || '')}"></label>
       </div>
-      <label style="margin-top:10px">Mensaje del banner superior
-        <input name="banner" value="${esc(st.banner || '')}" placeholder="Ej: Recogida en Oriente TCG">
-      </label>
-    </div>
-
-    <div class="card-item" style="padding:18px;border:1px solid var(--ln);border-radius:12px;background:rgba(255,255,255,.02)">
-      <h3 style="margin:0 0 12px;font-size:1.05rem">2. Cuentas para transferencia</h3>
       <div class="r">
-        <label>Número Nequi
-          <input name="nequi" value="${esc(st.nequi || '')}" placeholder="Ej: 3001234567">
-        </label>
-        <label>Cuenta Bancolombia (tipo y número)
-          <input name="bancolombia" value="${esc(st.bancolombia || '')}" placeholder="Ej: Ahorros 123-456789-00">
-        </label>
+        <label>WhatsApp<input name="wa" value="${esc(s.wa || '')}"></label>
+        <label>Banco / Notas<input name="bank" value="${esc(s.bank || '')}"></label>
       </div>
-      <label style="margin-top:10px">Llave (Bre-B / Nequi / Bancolombia)
-        <input name="llave" value="${esc(st.llave || '')}" placeholder="Ej: @tullave o tu número de celular">
-      </label>
-      <label style="margin-top:10px">Titular / Datos adicionales de transferencia
-        <textarea name="bank" rows="2" placeholder="Nombre del titular, cédula...">${esc(st.bank || '')}</textarea>
-      </label>
-    </div>
-
-    <div class="card-item" style="padding:18px;border:1px solid var(--ln);border-radius:12px;background:rgba(255,255,255,.02)">
-      <h3 style="margin:0 0 12px;font-size:1.05rem">3. Visibilidad de botones y secciones</h3>
       <div class="r">
-        <label>Botón y sección "Encargos"
-          <select name="showEncargos">
-            <option value="1">Visible (Activo)</option>
-            <option value="0"${st.showEncargos === '0' ? ' selected' : ''}>Oculto (Deshabilitado)</option>
-          </select>
-        </label>
-        <label>Botón y juego "Yu-Gi-Oh!"
-          <select name="showYgo">
-            <option value="1">Visible (Activo)</option>
-            <option value="0"${st.showYgo === '0' ? ' selected' : ''}>Oculto (Deshabilitado)</option>
-          </select>
-        </label>
+        <label>Nequi<input name="nequi" value="${esc(s.nequi || '')}"></label>
+        <label>Bancolombia<input name="bancolombia" value="${esc(s.bancolombia || '')}"></label>
       </div>
       <div class="r" style="margin-top:10px">
-        <label>Botón y juego "One Piece"
-          <select name="showOp">
-            <option value="1">Visible (Activo)</option>
-            <option value="0"${st.showOp === '0' ? ' selected' : ''}>Oculto (Deshabilitado)</option>
-          </select>
-        </label>
-        <label>Botón y sección "Gradea tus cartas"
-          <select name="showGrade">
-            <option value="1">Visible (Activo)</option>
-            <option value="0"${st.showGrade === '0' ? ' selected' : ''}>Oculto (Deshabilitado)</option>
-          </select>
-        </label>
+        ${chk('showEncargos', 'Mostrar encargos')}
+        ${chk('showYgo', 'Mostrar Yu-Gi-Oh!')}
+        ${chk('showOp', 'Mostrar One Piece')}
+        ${chk('showGrade', 'Mostrar calificación')}
       </div>
-      <label style="margin-top:12px">Requisitos e información de "Gradea tus cartas" (lo verá el cliente)
-        <textarea name="gradeText" rows="5" placeholder="- Estado mínimo: NM/LP&#10;- Precio por carta: $...&#10;- Tiempo estimado: ...">${esc(st.gradeText || '')}</textarea>
-      </label>
-    </div>
-
-    <button class="btn" style="padding:12px;font-size:1rem">Guardar ajustes</button>
-  </form>`;
+      <button class="btn" style="margin-top:12px">Guardar ajustes</button>
+    </form>`;
 };
 
-// Render principal
-export function render(S) {
-  const body = { inv: inventory, ped: orders, enc: requests, ven: offers, imp: importTab, pre: pricingTab, aju: settings }[S.tab](S);
-  const t = (k, n) => `<button type="button" class="btn${S.tab === k ? '' : ' g'}" data-a="t:${k}">${n}</button>`;
-  const sold = S.orders.filter(o => ['pagado', 'enviado'].includes(o.status)).reduce((a, o) => a + o.total, 0);
-
+// Modal de crear / editar producto
+export const productForm = (p, id) => {
+  const x = p || {};
   return `
-    <div class="top">
-      <div class="top-title">
-        <h1>Panel de administración</h1>
-        <span class="top-sub">Gestiona inventario, pedidos, encargos y precios en tiempo real</span>
-      </div>
-      <div class="top-actions">
-        <a class="btn g" href="/" target="_blank">Ver tienda</a>
-        <button type="button" class="btn g" data-a="out">Cerrar sesión</button>
-      </div>
-    </div>
-
-    <div class="sts">
-      <div class="kpi amber"><b>${S.orders.filter(o => o.status === 'pendiente').length}</b><span>Pedidos pendientes</span></div>
-      <div class="kpi blue"><b>${S.requests.filter(r => r.status === 'nuevo').length}</b><span>Encargos nuevos</span></div>
-      <div class="kpi violet"><b>${S.offers.filter(o => o.status === 'nueva').length}</b><span>Cartas por revisar</span></div>
-      <div class="kpi green"><b>${cop(sold)}</b><span>Ventas confirmadas</span></div>
-    </div>
-
-    <div class="tabs">
-      ${t('inv', 'Inventario')}
-      ${t('ped', 'Pedidos')}
-      ${t('enc', 'Encargos')}
-      ${t('ven', 'Cartas ofrecidas')}
-      ${t('imp', 'Importar CSV')}
-      ${t('pre', 'Precios y dólar')}
-      ${t('aju', 'Ajustes')}
-    </div>
-
-    <div class="sec">${body}</div>`;
-}
-
-// Modal de producto
-export function productForm(p, id) {
-  p = p || { game: 'mtg', cat: 'single', lang: 'EN', cond: 'NM', stock: 1, disc: 0, usd: null, manual: 0, price: 0 };
-  const fixed = p.manual || (p.usd == null ? p.price : 0);
-
-  return `
-    <h2>${id ? 'Editar' : 'Nuevo'} producto</h2>
-    <form class="f" id="pf" data-id="${esc(id || '')}" novalidate>
+    <h2>${id ? 'Editar producto' : 'Nuevo producto'}</h2>
+    <form class="f" id="pf" data-id="${esc(id || '')}">
       <div class="r">
-        <label>Juego<select name="game">${gopts(p.game)}</select></label>
-        <label>Tipo
+        <label>Juego<select name="game">${gopts(x.game || 'mtg')}</select></label>
+        <label>Categoría
           <select name="cat">
-            <option value="single"${p.cat == 'single' ? ' selected' : ''}>Single</option>
-            <option value="sellado"${p.cat == 'sellado' ? ' selected' : ''}>Sellado</option>
+            <option value="single"${x.cat !== 'sellado' ? ' selected' : ''}>Carta suelta</option>
+            <option value="sellado"${x.cat === 'sellado' ? ' selected' : ''}>Sellado / Precon</option>
           </select>
         </label>
       </div>
-      <label>Nombre<input name="name" value="${esc(p.name || '')}" placeholder="Ej: Black Lotus"></label>
+      <label>Nombre<input name="name" required value="${esc(x.name || '')}"></label>
       <div class="r">
-        <label>Set<input name="set" value="${esc(p.set || '')}"></label>
-        <label>Número<input name="num" value="${esc(p.num || '')}"></label>
-      </div>
-      <div class="r">
-        <label>Idioma<input name="lang" value="${esc(p.lang || 'EN')}"></label>
-        <label>Foil
-          <select name="foil">
-            <option value="0">Normal (No foil)</option>
-            <option value="1"${p.foil ? ' selected' : ''}>Foil</option>
-          </select>
-        </label>
-        <label>Estado<select name="cond">${condOpts(p.cond || 'NM')}</select></label>
-      </div>
-      <div>
-        <span style="display:block;margin-bottom:6px">Imagen del producto</span>
-        <button type="button" data-a="pick-img" style="width:100%;height:44px;border:1px dashed var(--ln);border-radius:8px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.03);cursor:pointer;color:inherit">
-          Seleccionar imagen desde mi PC
-        </button>
-        <span id="pf-img-name" class="m" style="display:block;margin-top:6px"></span>
-        <input id="pf-img-file" type="file" accept="image/*" style="display:none">
-        <input type="hidden" name="img" id="pf-img-val" value="${esc(p.img || '')}">
-        <img id="pf-img-preview" src="${esc(p.img || '')}" alt="Vista previa" style="display:${p.img ? 'block' : 'none'};max-height:110px;border-radius:8px;margin-top:8px;border:1px solid var(--ln)">
+        <label>Set / Edición<input name="set" value="${esc(x.set || '')}"></label>
+        <label>Número<input name="num" value="${esc(x.num || '')}"></label>
       </div>
       <div class="r">
-        <label>Precio en USD (opcional)<input name="usd" type="number" min="0" step="0.01" value="${p.usd ?? ''}"></label>
-        <label>Precio fijo COP (0 = usar el dólar)<input name="manual" type="number" min="0" value="${fixed}"></label>
+        <label>Idioma<input name="lang" value="${esc(x.lang || 'EN')}"></label>
+        <label>Estado<select name="cond">${condOpts(x.cond)}</select></label>
       </div>
       <div class="r">
-        <label>Descuento %<input name="disc" type="number" min="0" max="90" value="${p.disc || 0}"></label>
-        <label>Stock<input name="stock" type="number" min="0" value="${p.stock}"></label>
+        <label>USD<input name="usd" type="number" step="0.01" value="${x.usd ?? ''}"></label>
+        <label>Precio fijo COP<input name="manual" type="number" value="${x.manual || 0}"></label>
       </div>
-      <button type="submit" class="btn">Guardar</button>
-      <button type="button" class="btn g" data-a="x">Cancelar</button>
+      <div class="r">
+        <label>Descuento (%)<input name="disc" type="number" min="0" max="90" value="${x.disc || 0}"></label>
+        <label>Stock<input name="stock" type="number" min="0" value="${x.stock ?? 1}"></label>
+      </div>
+      <label style="display:flex;gap:8px;align-items:center">
+        <input type="checkbox" name="foil" value="1"${x.foil ? ' checked' : ''}> Foil
+      </label>
+      <input type="hidden" id="pf-img-val" name="img" value="${esc(x.img || '')}">
+      <input type="file" id="pf-img-file" accept="image/*" style="display:none">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <button type="button" class="btn g" data-a="pick-img">Subir imagen</button>
+        <span class="m" id="pf-img-name">${x.img ? esc(x.img) : 'Sin imagen'}</span>
+      </div>
+      <img id="pf-img-preview" src="${esc(x.img || '')}" alt="Vista previa" style="max-height:180px;border-radius:8px;display:${x.img ? 'block' : 'none'}">
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+        <button type="button" class="btn g" data-a="x">Cancelar</button>
+        <button class="btn">Guardar</button>
+      </div>
     </form>`;
+};
+
+export function render(S) {
+  const tabs = [
+    ['inv', `Inventario (${S.products.length})`],
+    ['imp', 'Importar CSV'],
+    ['prc', 'Precios y dólar'],
+    ['ord', `Pedidos (${S.orders.length})`],
+    ['req', `Encargos (${S.requests.length})`],
+    ['off', `Ofertas (${S.offers.length})`],
+    ['set', 'Ajustes']
+  ];
+  const nav = `<div class="tabs">${tabs.map(([k, l]) =>
+    `<button type="button" class="tab${S.tab === k ? ' on' : ''}" data-a="t:${k}">${l}</button>`
+  ).join('')}</div>`;
+
+  const view = S.tab === 'inv' ? inventory(S)
+    : S.tab === 'imp' ? importTab()
+    : S.tab === 'prc' ? pricingTab(S)
+    : S.tab === 'ord' ? orders(S)
+    : S.tab === 'req' ? requests(S)
+    : S.tab === 'off' ? offers(S)
+    : settings(S);
+
+  return `${nav}${view}`;
 }
