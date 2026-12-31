@@ -8,6 +8,9 @@ let selectedType = 'all';
 let selectedColor = 'all';
 let shopPage = 1;
 let bgTimer = null;
+let bgPool = [];
+let bgWarming = false;
+const failedBgUrls = new Set();
 let latestLimit = 25;
 let externalCards = [];
 let externalKey = '';
@@ -135,35 +138,67 @@ function getBgImages() {
   const seen = new Set();
   const out = [];
   for (const p of state.products || []) {
-    if (!(p.stock > 0) || !p.img) continue;
-    const src = String(p.img).trim();
-    if (!/^(\/|https?:\/\/)/i.test(src) || seen.has(src)) continue;
+    if (!(p.stock > 0)) continue;
+    const rawImg = p.img ? String(p.img).trim() : '';
+    const fallback = scryfallFallbackUrl(p);
+    const src = (rawImg && !failedBgUrls.has(rawImg)) ? rawImg : fallback;
+    if (!src || !/^(\/|https?:\/\/)/i.test(src) || failedBgUrls.has(src) || seen.has(src)) continue;
     seen.add(src);
     out.push(src);
   }
   return out;
 }
 
-function preloadImage(src) {
+function preloadImage(src, timeoutMs = 2500) {
   return new Promise(resolve => {
     const img = new Image();
-    img.onload = () => resolve(true);
-    img.onerror = () => resolve(false);
+    let done = false;
+    const finish = ok => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (!ok) failedBgUrls.add(src);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    img.onload = () => finish(true);
+    img.onerror = () => finish(false);
     img.src = src;
   });
+}
+
+async function warmBgPool() {
+  if (bgWarming) return;
+  bgWarming = true;
+  try {
+    const candidates = getBgImages().slice(0, 24);
+    const valid = [];
+    const batchSize = 4;
+    for (let i = 0; i < candidates.length && valid.length < 8; i += batchSize) {
+      const batch = candidates.slice(i, i + batchSize);
+      const results = await Promise.all(batch.map(async src => ({ src, ok: await preloadImage(src) })));
+      for (const r of results) {
+        if (r.ok && !valid.includes(r.src)) valid.push(r.src);
+      }
+    }
+    if (valid.length) bgPool = valid;
+  } finally {
+    bgWarming = false;
+  }
 }
 
 function applyCarouselFrame(imgs, idx) {
   const heroEl = document.querySelector('.hero-bg-layer');
   const fanSlots = [...document.querySelectorAll('.hero .fan i')];
-  if (!imgs.length) return;
+  const pool = bgPool.length ? bgPool : imgs;
+  if (!pool.length) return;
 
-  const mainSrc = imgs[idx % imgs.length];
+  const mainSrc = pool[idx % pool.length];
   if (heroEl) heroEl.style.backgroundImage = `url("${mainSrc.replace(/"/g, '%22')}")`;
 
   fanSlots.forEach((slot, k) => {
-    const src = imgs[(idx + k) % imgs.length];
-    slot.style.backgroundImage = `url("${src.replace(/"/g, '%22')}")`;
+    const src = pool[(idx + k) % pool.length];
+    slot.style.backgroundImage = `url("${src.replace(/"/g, '%22')}"), linear-gradient(160deg, var(--c, #334155), #0f172a)`;
     slot.style.backgroundSize = 'cover';
     slot.style.backgroundPosition = 'center';
   });
@@ -176,8 +211,9 @@ function startBgCarousel() {
 
   let idx = 0;
   applyCarouselFrame(rawImgs, idx);
+  warmBgPool().then(() => applyCarouselFrame(rawImgs, idx));
 
-  bgTimer = setInterval(async () => {
+  bgTimer = setInterval(() => {
     const heroEl = document.querySelector('.hero-bg-layer');
     const fan = document.querySelector('.hero .fan');
     if (!heroEl && !fan) {
@@ -187,11 +223,10 @@ function startBgCarousel() {
     const imgs = getBgImages();
     if (!imgs.length) return;
 
-    idx = (idx + 1) % imgs.length;
-    const candidate = imgs[idx];
-    const ok = await preloadImage(candidate);
-    if (!ok && imgs.length === 1) return;
-    applyCarouselFrame(imgs, ok ? idx : (idx + 1) % imgs.length);
+    const activePool = bgPool.length ? bgPool : imgs;
+    idx = (idx + 1) % activePool.length;
+    applyCarouselFrame(imgs, idx);
+    if (!bgWarming && bgPool.length < 3) warmBgPool();
   }, 4000);
 }
 
@@ -420,9 +455,9 @@ const hero = () => {
       </div>
     </div>
     <div class="fan" aria-hidden="true" style="position:relative;z-index:2">
-      <i style="--c:#7c3aed;transition:background-image .6s ease;${c0 ? `background-image:url("${esc(c0)}");background-size:cover;background-position:center;` : ''}"></i>
-      <i style="--c:#f59e0b;transition:background-image .6s ease;${c1 ? `background-image:url("${esc(c1)}");background-size:cover;background-position:center;` : ''}"></i>
-      <i style="--c:#0e8fb0;transition:background-image .6s ease;${c2 ? `background-image:url("${esc(c2)}");background-size:cover;background-position:center;` : ''}"></i>
+      <i style="--c:#7c3aed;transition:background-image .6s ease;background-color:#1e1b4b;${c0 ? `background-image:url("${esc(c0)}");background-size:cover;background-position:center;` : ''}"></i>
+      <i style="--c:#f59e0b;transition:background-image .6s ease;background-color:#451a03;${c1 ? `background-image:url("${esc(c1)}");background-size:cover;background-position:center;` : ''}"></i>
+      <i style="--c:#0e8fb0;transition:background-image .6s ease;background-color:#082f49;${c2 ? `background-image:url("${esc(c2)}");background-size:cover;background-position:center;` : ''}"></i>
     </div>
   </section>`;
 };
