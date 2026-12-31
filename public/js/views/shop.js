@@ -179,11 +179,21 @@ function normalizeExtraCard(c, game) {
   };
 }
 
+function scryfallFallbackUrl(p) {
+  if (!p?.sid) return '';
+  return `https://api.scryfall.com/cards/${encodeURIComponent(p.sid)}?format=image&version=normal`;
+}
+
 function cardHtml(p, i) {
   if (!(p.stock > 0) || !(p.price > 0)) return '';
   const g = GAMES[p.game] || { short: '', color: '#444' };
+  const fallback = scryfallFallbackUrl(p);
+  const onErr = fallback && p.img !== fallback
+    ? `if(!this.dataset.fb){this.dataset.fb='1';this.src='${esc(fallback)}';}else{this.closest('.art')?.classList.add('img-broken');this.remove();}`
+    : `this.closest('.art')?.classList.add('img-broken');this.remove();`;
+
   return `<article class="c" style="--i:${i};--g:${g.color}">
-    <div class="art" data-open="${esc(p.id)}" style="cursor:pointer">${p.img ? `<div class="${p.foil ? 'is-foil' : ''}"><img src="${esc(p.img)}" alt="${esc(p.name)}" loading="lazy" style="object-fit:contain"></div>` : `<b>${esc(p.name)}</b>`}</div>
+    <div class="art" data-open="${esc(p.id)}" style="cursor:pointer">${p.img ? `<div class="${p.foil ? 'is-foil' : ''}"><img src="${esc(p.img)}" alt="${esc(p.name)}" loading="lazy" style="object-fit:contain" onerror="${onErr}"></div>` : `<b>${esc(p.name)}</b>`}</div>
     <div class="info">
       <h3 data-open="${esc(p.id)}" style="cursor:pointer">${esc(p.name)}</h3>
       <p class="m">${esc(g.short)}, ${esc(p.set || '')}${p.num ? ' #' + esc(p.num) : ''}</p>
@@ -328,7 +338,7 @@ export function gridHtml() {
 
 function latestAddedHtml() {
   const allStock = state.products
-    .filter(p => p.stock > 0 && p.price > 0 && p.img && !p._extra)
+    .filter(p => p.stock > 0 && p.price > 0 && !p._extra)
     .sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
   if (!allStock.length) return '';
   const visible = allStock.slice(0, latestLimit);
@@ -339,7 +349,7 @@ function latestAddedHtml() {
 }
 
 const hero = () => {
-  const s = state.settings;
+  const s = state.settings || {};
   const imgs = getBgImages();
   const c0 = imgs[0] || '';
   const c1 = imgs[1] || c0;
@@ -352,10 +362,11 @@ const hero = () => {
     return true;
   });
 
-  const primaryCtas = [
-    { key: 'mtg', label: 'Ver Magic', cls: 'btn' },
-    { key: 'pkm', label: 'Ver Pokémon', cls: 'btn g' }
-  ].filter(item => visibleGames.some(([k]) => k === item.key));
+  const ctas = visibleGames.map(([key, g], idx) => ({
+    key,
+    label: `Ver ${g.short}`,
+    cls: idx === 0 ? 'btn' : 'btn g'
+  }));
 
   return `<section class="hero" style="position:relative;overflow:hidden;border-radius:18px;padding:40px 32px;margin-bottom:18px">
     <div class="hero-bg-layer" style="position:absolute;inset:0;z-index:0;background-size:cover;background-position:center;opacity:0.2;filter:blur(10px);transform:scale(1.1);transition:background-image 0.9s ease;${c0 ? `background-image:url('${esc(c0)}');` : ''}"></div>
@@ -364,7 +375,7 @@ const hero = () => {
       <h1>Tu próxima carta está aquí</h1>
       <p>Entra directo a nuestras categorías principales.</p>
       <div class="cta" style="display:flex;gap:10px;flex-wrap:wrap">
-        ${primaryCtas.map(cta => `<a class="${cta.cls}" href="#/juego/${cta.key}">${cta.label}</a>`).join('')}
+        ${ctas.map(cta => `<a class="${cta.cls}" href="#/juego/${cta.key}">${esc(cta.label)}</a>`).join('')}
       </div>
     </div>
     <div class="fan" aria-hidden="true" style="position:relative;z-index:2">
