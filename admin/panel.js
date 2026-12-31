@@ -122,6 +122,43 @@ const readFileAsDataURL = file => new Promise((resolve, reject) => {
   r.readAsDataURL(file);
 });
 
+// Divide un CSV grande en lotes conservando la cabecera (para 5,000+ filas)
+function splitCsvChunks(text, chunkSize = 700) {
+  const normalized = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const lines = [];
+  let cur = '';
+  let q = false;
+
+  for (let i = 0; i < normalized.length; i++) {
+    const c = normalized[i];
+    if (q) {
+      if (c === '"') {
+        if (normalized[i + 1] === '"') { cur += '""'; i++; }
+        else q = false;
+      }
+      cur += c;
+    } else if (c === '"') {
+      q = true;
+      cur += c;
+    } else if (c === '\n') {
+      if (cur.trim() !== '') lines.push(cur);
+      cur = '';
+    } else {
+      cur += c;
+    }
+  }
+  if (cur.trim() !== '') lines.push(cur);
+
+  if (lines.length <= 1) return [normalized];
+  const header = lines[0];
+  const body = lines.slice(1);
+  const chunks = [];
+  for (let i = 0; i < body.length; i += chunkSize) {
+    chunks.push([header, ...body.slice(i, i + chunkSize)].join('\n'));
+  }
+  return chunks;
+}
+
 // Limpia el teléfono y arma el enlace de WhatsApp
 const waLink = (phone, text) => {
   let num = String(phone || '').replace(/\D/g, '');
@@ -476,19 +513,37 @@ document.addEventListener('submit', guard(async e => {
       return toast('Selecciona un archivo .csv antes de importar');
     }
 
-    toast('Importando, puede tardar un par de minutos...');
-    const r = await api('/api/admin/import', 'POST', {
-      csv: await csvFile.text(),
-      game: d.game,
-      mode: d.mode
-    });
+    const rawText = await csvFile.text();
+    const chunks = splitCsvChunks(rawText, 700);
+    const total = { created: 0, updated: 0, rawRows: 0, skippedRows: 0, mergedRows: 0, totalAfterImport: 0, source: 'csv', warnings: [] };
+
+    for (let i = 0; i < chunks.length; i++) {
+      toast(`Importando lote ${i + 1} de ${chunks.length}...`);
+      const chunkMode = i === 0 ? d.mode : (d.mode === 'replace' ? 'set' : d.mode);
+      const r = await api('/api/admin/import', 'POST', {
+        csv: chunks[i],
+        game: d.game,
+        mode: chunkMode
+      });
+      total.created += r.created || 0;
+      total.updated += r.updated || 0;
+      total.rawRows += r.rawRows || 0;
+      total.skippedRows += r.skippedRows || 0;
+      total.mergedRows += r.mergedRows || 0;
+      total.totalAfterImport = r.totalAfterImport ?? total.totalAfterImport;
+      total.source = r.source || total.source;
+      if (Array.isArray(r.warnings)) total.warnings.push(...r.warnings);
+    }
+
     await load();
     return modal.open(
-      `<h2>Importación lista</h2><p>${r.created} cartas nuevas y ${r.updated} actualizadas (${r.source}).</p>` +
-      (r.warnings.length
+      `<h2>Importación lista</h2>` +
+      `<p>${total.created} cartas nuevas y ${total.updated} actualizadas (${esc(total.source)}).</p>` +
+      `<p class="m">Filas leídas: ${total.rawRows} · Agrupadas/fusionadas: ${total.mergedRows} · Omitidas: ${total.skippedRows} · Total en catálogo: ${total.totalAfterImport}</p>` +
+      (total.warnings.length
         ? '<p class="m">Avisos:<br>' +
-          r.warnings.slice(0, 8).map(w => w.replace(/</g, '&lt;')).join('<br>') +
-          (r.warnings.length > 8 ? '<br>y ' + (r.warnings.length - 8) + ' más' : '') +
+          total.warnings.slice(0, 8).map(w => esc(w)).join('<br>') +
+          (total.warnings.length > 8 ? '<br>y ' + (total.warnings.length - 8) + ' más' : '') +
           '</p>'
         : '') +
       '<button class="btn" data-a="x">Listo</button>'
