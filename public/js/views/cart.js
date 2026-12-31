@@ -32,7 +32,7 @@ export function addApiCardToCart(card) {
   state.cart[card.id] = (state.cart[card.id] || 0) + 1;
   saveCart();
   updateBadge();
-  toast(`${card.name} agregada como encargo`);
+  toast(`${card.name} agregada al carrito`);
   const b = $('#ncart');
   if (b) {
     b.classList.remove('bump');
@@ -107,8 +107,7 @@ const total = it => it.reduce((a, x) => a + unitPrice(x.p) * x.q, 0);
 
 const itemsHtml = it => it.map(x => {
   const maxNote = !x.encargo && x.q >= x.p.stock ? `, máximo disponible: ${x.p.stock}` : '';
-  const tag = x.encargo ? ' <span class="m">(Encargo - no en inventario)</span>' : '';
-  return `<div class="row"><span>${esc(x.p.name)}${x.p.foil ? ' <span class="m">(Foil)</span>' : ''}${tag}<br><span class="m">${cop(unitPrice(x.p))}${maxNote}</span></span><span><button type="button" class="btn g" data-a="q:${esc(x.p.id)}:-1">-</button> ${x.q} <button type="button" class="btn g" data-a="q:${esc(x.p.id)}:1">+</button></span></div>`;
+  return `<div class="row"><span>${esc(x.p.name)}${x.p.foil ? ' <span class="m">(Foil)</span>' : ''}<br><span class="m">${cop(unitPrice(x.p))}${maxNote}</span></span><span><button type="button" class="btn g" data-a="q:${esc(x.p.id)}:-1">-</button> ${x.q} <button type="button" class="btn g" data-a="q:${esc(x.p.id)}:1">+</button></span></div>`;
 }).join('');
 
 export const updateBadge = () => {
@@ -175,11 +174,9 @@ export function openCart() {
     return modal.open('<h2>Carrito</h2><div class="em">Tu carrito está vacío.</div><button class="btn g" data-a="x">Cerrar</button>');
   }
   const s = state.settings;
-  const hasEncargo = it.some(x => x.encargo);
   modal.open(`
     <h2>Tu pedido</h2>
     <div id="cart-items">${itemsHtml(it)}</div>
-    ${hasEncargo ? '<p class="m" style="color:var(--ac)">Este pedido incluye cartas de encargo que no están en el inventario local.</p>' : ''}
     <p><b>Total: <span id="cart-total">${cop(total(it))}</span></b></p>
     ${payBoxHtml(s, 'nequi')}
     <form class="f" id="cf" novalidate>
@@ -315,7 +312,7 @@ export async function submitOrder(d) {
     const summary = items.map(i => {
       const p = find(i.id);
       const label = p ? `${i.qty}x ${p.name}${p.foil ? ' (Foil)' : ''}` : `${i.qty}x ${i.name || i.id}`;
-      return i.encargo ? `${label} [ENCARGO - NO EN INVENTARIO]` : label;
+      return i.encargo ? `${label} [ENCARGO]` : label;
     }).join(', ');
 
     const encargosSummary = items
@@ -339,7 +336,7 @@ export async function submitOrder(d) {
     state.products = await api('/api/products');
     const s = state.settings;
     const encargoLine = encargosSummary
-      ? `\n⚠️ *ENCARGO (NO EN INVENTARIO):* ${encargosSummary}`
+      ? `\nENCARGO: ${encargosSummary}`
       : '';
     const msg = `Hola, acabo de hacer el pedido *${r.id}* por *${cop(r.total)}*.\n` +
       `Método: *${methodLabel}*\n` +
@@ -352,7 +349,6 @@ export async function submitOrder(d) {
     modal.open(`
       <h2>Pedido #${esc(r.id)} listo</h2>
       <p>Total: <b>${cop(r.total)}</b> por <b>${esc(methodLabel)}</b>.</p>
-      ${encargosSummary ? `<p class="m" style="color:var(--ac)"><b>Aviso de encargo:</b> ${esc(encargosSummary)} no están en tu inventario local y quedaron marcados para gestionar.</p>` : ''}
       <p class="m">Recogida en <b>${esc(PICKUP_STORE)}</b> (${esc(PICKUP_ADDR)}).</p>
       <p class="m">Recibimos tu comprobante. <b>Último paso:</b> avísanos por WhatsApp para coordinar la entrega.</p>
       ${waUrl ? `<p><a class="btn" id="wa-link" href="${esc(waUrl)}" target="_blank" rel="noopener">Abrir WhatsApp</a></p><p class="m">Si no se abrió solo, toca el botón de arriba.</p>` : ''}
