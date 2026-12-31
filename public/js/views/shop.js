@@ -103,6 +103,30 @@ const GAME_COLORS = {
   ]
 };
 
+function extractCardUuid(p) {
+  if (p?.sid) return String(p.sid).trim();
+  const raw = p?.img ? String(p.img).trim() : '';
+  const match = raw.match(/\/img\/cards\/([0-9a-f-]{36})\.(?:jpg|jpeg|png|webp)$/i);
+  return match ? match[1] : '';
+}
+
+function scryfallFallbackUrl(p) {
+  const id = extractCardUuid(p);
+  if (!id) return '';
+  return `https://api.scryfall.com/cards/${encodeURIComponent(id)}?format=image&version=normal`;
+}
+
+function resolveCardImg(p) {
+  const rawImg = p?.img ? String(p.img).trim() : '';
+  const fallback = scryfallFallbackUrl(p);
+  // Si es una ruta local /img/cards/<uuid>.jpg y podemos resolverla en Scryfall, usar Scryfall directo
+  if (rawImg && /^\/img\/cards\/[0-9a-f-]{36}\./i.test(rawImg) && fallback) {
+    return fallback;
+  }
+  if (rawImg && !failedBgUrls.has(rawImg)) return rawImg;
+  return fallback;
+}
+
 function renderFilterBar(game) {
   const types = GAME_FILTERS[game] || [];
   const colors = GAME_COLORS[game] || [];
@@ -139,9 +163,7 @@ function getBgImages() {
   const out = [];
   for (const p of state.products || []) {
     if (!(p.stock > 0)) continue;
-    const rawImg = p.img ? String(p.img).trim() : '';
-    const fallback = scryfallFallbackUrl(p);
-    const src = (rawImg && !failedBgUrls.has(rawImg)) ? rawImg : fallback;
+    const src = resolveCardImg(p);
     if (!src || !/^(\/|https?:\/\/)/i.test(src) || failedBgUrls.has(src) || seen.has(src)) continue;
     seen.add(src);
     out.push(src);
@@ -255,21 +277,17 @@ function normalizeExtraCard(c, game) {
   };
 }
 
-function scryfallFallbackUrl(p) {
-  if (!p?.sid) return '';
-  return `https://api.scryfall.com/cards/${encodeURIComponent(p.sid)}?format=image&version=normal`;
-}
-
 function cardHtml(p, i) {
   if (!(p.stock > 0) || !(p.price > 0)) return '';
   const g = GAMES[p.game] || { short: '', color: '#444' };
+  const imgSrc = resolveCardImg(p);
   const fallback = scryfallFallbackUrl(p);
-  const onErr = fallback && p.img !== fallback
+  const onErr = fallback && imgSrc !== fallback
     ? `if(!this.dataset.fb){this.dataset.fb='1';this.src='${esc(fallback)}';}else{this.closest('.art')?.classList.add('img-broken');this.remove();}`
     : `this.closest('.art')?.classList.add('img-broken');this.remove();`;
 
   return `<article class="c" style="--i:${i};--g:${g.color}">
-    <div class="art" data-open="${esc(p.id)}" style="cursor:pointer">${p.img ? `<div class="${p.foil ? 'is-foil' : ''}"><img src="${esc(p.img)}" alt="${esc(p.name)}" loading="lazy" style="object-fit:contain" onerror="${onErr}"></div>` : `<b>${esc(p.name)}</b>`}</div>
+    <div class="art" data-open="${esc(p.id)}" style="cursor:pointer">${imgSrc ? `<div class="${p.foil ? 'is-foil' : ''}"><img src="${esc(imgSrc)}" alt="${esc(p.name)}" loading="lazy" style="object-fit:contain" onerror="${onErr}"></div>` : `<b>${esc(p.name)}</b>`}</div>
     <div class="info">
       <h3 data-open="${esc(p.id)}" style="cursor:pointer">${esc(p.name)}</h3>
       <p class="m">${esc(g.short)}, ${esc(p.set || '')}${p.num ? ' #' + esc(p.num) : ''}</p>
@@ -500,6 +518,7 @@ function openCardModal(p) {
   if (!p || !(p.stock > 0) || !(p.price > 0)) return;
   document.getElementById('card-modal')?.remove();
   const g = GAMES[p.game] || { short: '', color: '#444' };
+  const imgSrc = resolveCardImg(p);
 
   const twin = state.products.find(x =>
     x.id !== p.id &&
@@ -523,7 +542,7 @@ function openCardModal(p) {
     <div style="background:#141521;border:1px solid rgba(255,255,255,0.14);border-radius:16px;max-width:700px;width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:24px;padding:24px;position:relative;color:#fff;box-shadow:0 24px 60px rgba(0,0,0,0.6)">
       <button type="button" data-close style="position:absolute;top:14px;right:14px;background:rgba(255,255,255,0.12);border:0;color:#fff;width:34px;height:34px;border-radius:50%;cursor:pointer;font-size:20px;line-height:1">x</button>
       <div style="display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.03);border-radius:12px;padding:14px;min-height:280px">
-        ${p.img ? `<div class="${p.foil ? 'is-foil' : ''}"><img src="${esc(p.img)}" alt="${esc(p.name)}" style="max-height:380px;max-width:100%;object-fit:contain;border-radius:8px;display:block"></div>` : `<b style="opacity:.6">${esc(p.name)}</b>`}
+        ${imgSrc ? `<div class="${p.foil ? 'is-foil' : ''}"><img src="${esc(imgSrc)}" alt="${esc(p.name)}" style="max-height:380px;max-width:100%;object-fit:contain;border-radius:8px;display:block"></div>` : `<b style="opacity:.6">${esc(p.name)}</b>`}
       </div>
       <div style="display:flex;flex-direction:column;justify-content:center;gap:10px">
         <span style="font-size:.82rem;color:#cbd5e1;text-transform:uppercase;letter-spacing:.6px">${esc(g.short)} - ${esc(p.set)}${p.num ? ' #' + esc(p.num) : ''}</span>
