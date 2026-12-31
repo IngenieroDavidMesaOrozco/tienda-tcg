@@ -660,6 +660,7 @@ textarea:focus {
   50% { background-position: 100% 100%; }
   100% { background-position: 0% 0%; }
 }
+
 /* Oculta cualquier indicador visual de stock en las tarjetas de la tienda */
 .card .stock,
 .card [class*="stock"],
@@ -679,4 +680,3 @@ textarea:focus {
 [class*="category-card"] {
   display: none !important;
 }
-
