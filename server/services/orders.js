@@ -7,6 +7,7 @@ import { clearCatalogCache } from './catalog.js';
 const PICKUP_STORE = 'Oriente TCG';
 const PICKUP_ADDR = 'Calle 59 #38-55, Piso 2, Local 204, Portón del Tranvía';
 const ALLOWED_STATUS = new Set(['pendiente', 'pagado', 'enviado', 'cancelado']);
+const ACTIVE_STATUSES = new Set(['pendiente', 'pagado', 'enviado']);
 const PROOF_RE = /^data:(image\/(jpeg|jpg|png|webp|gif)|application\/pdf);base64,[a-z0-9+/=\s]+$/i;
 
 function normalizeProof(proof) {
@@ -20,6 +21,46 @@ function normalizeProof(proof) {
     name: rawName || 'comprobante',
     data: cleanedData.replace(/\s+/g, '')
   };
+}
+
+function isLocalStockItem(item) {
+  return !(item?.encargo || item?.source === 'api' || item?.inInventory === false);
+}
+
+function deductOrderStock(order, products) {
+  if (order.stockDeducted) return;
+  const byId = new Map(products.map(p => [p.id, p]));
+
+  for (const item of order.items || []) {
+    if (!isLocalStockItem(item)) continue;
+    const prod = byId.get(item.id);
+    if (!prod) continue;
+    const qty = Math.max(0, Number(item.qty || 0));
+    prod.stock = Math.max(0, Number(prod.stock || 0) - qty);
+  }
+
+  order.stockDeducted = true;
+  order.stockRestored = false;
+  order.applied = true;
+  order.restored = false;
+}
+
+function restoreOrderStock(order, products) {
+  if (!order.stockDeducted || order.stockRestored) return;
+  const byId = new Map(products.map(p => [p.id, p]));
+
+  for (const item of order.items || []) {
+    if (!isLocalStockItem(item)) continue;
+    const prod = byId.get(item.id);
+    if (!prod) continue;
+    const qty = Math.max(0, Number(item.qty || 0));
+    prod.stock = Math.max(0, Number(prod.stock || 0) + qty);
+  }
+
+  order.stockDeducted = false;
+  order.stockRestored = true;
+  order.applied = false;
+  order.restored = true;
 }
 
 export function createOrder(b = {}) {
@@ -51,6 +92,7 @@ export function createOrder(b = {}) {
       if (!price) return { error: 'Encargo sin precio: ' + (i.name || i.id) };
       const itemObj = {
         id: i.id,
+        game: i.game || x?.game || 'mtg',
         name: String(i.name || x?.name || i.id).slice(0, 140),
         qty: n,
         price,
@@ -72,7 +114,15 @@ export function createOrder(b = {}) {
     const disc = Math.min(90, Math.max(0, Number(x.disc) || 0));
     const price = Math.round(base * (1 - disc / 100));
     total += price * n;
-    items.push({ id: x.id, name: x.name, qty: n, price, encargo: false });
+    items.push({
+      id: x.id,
+      game: x.game || 'mtg',
+      name: x.name,
+      qty: n,
+      price,
+      encargo: false,
+      inInventory: true
+    });
   }
 
   if (!items.length) return { error: 'El carrito está vacío' };
@@ -97,10 +147,20 @@ export function createOrder(b = {}) {
     pay,
     proof: normalizedProof,
     status: 'pendiente',
+    stockDeducted: false,
+    stockRestored: false,
     applied: false,
     restored: false,
     ts: Date.now()
   };
+
+  // Reserva/descuenta inventario local al crear el pedido (evita sobreventa)
+  const hasLocalStock = items.some(isLocalStockItem);
+  if (hasLocalStock) {
+    deductOrderStock(order, products);
+    write('products', products);
+    clearCatalogCache();
+  }
 
   const currentOrders = read('orders');
   write('orders', [...currentOrders, order]);
@@ -111,7 +171,7 @@ export function createOrder(b = {}) {
     const mapped = encargos.map(e => ({
       id: uid('r'),
       orderId: order.id,
-      game: 'mtg',
+      game: e.game || 'mtg',
       name: e.name,
       qty: e.qty,
       price: e.price,
@@ -138,30 +198,44 @@ export function updateOrder(id, patch = {}) {
   const o = list.find(x => x.id === id);
   if (!o) return null;
 
-  const nextStatus = patch.status && ALLOWED_STATUS.has(patch.status) ? patch.status : o.status;
-
-  if (nextStatus === 'pagado' && !o.applied) {
-    const products = read('products');
-    for (const i of o.items || []) {
-      if (i.encargo || i.source === 'api') continue;
-      const p = products.find(x => x.id === i.id);
-      if (p) p.stock = Math.max(0, Number(p.stock || 0) - Number(i.qty || 0));
-    }
-    write('products', products);
-    clearCatalogCache();
-    o.applied = true;
+  // Compatibilidad con pedidos viejos creados antes de tener stockDeducted
+  if (typeof o.stockDeducted !== 'boolean') {
+    o.stockDeducted = Boolean(o.applied) && !o.restored;
+  }
+  if (typeof o.stockRestored !== 'boolean') {
+    o.stockRestored = Boolean(o.restored);
   }
 
-  if (nextStatus === 'cancelado' && o.applied && !o.restored) {
-    const products = read('products');
-    for (const i of o.items || []) {
-      if (i.encargo || i.source === 'api') continue;
-      const p = products.find(x => x.id === i.id);
-      if (p) p.stock = Math.max(0, Number(p.stock || 0) + Number(i.qty || 0));
+  const nextStatus = patch.status && ALLOWED_STATUS.has(patch.status) ? patch.status : o.status;
+  let inventoryChanged = false;
+
+  if (nextStatus === 'cancelado') {
+    if (o.stockDeducted && !o.stockRestored) {
+      const products = read('products');
+      restoreOrderStock(o, products);
+      write('products', products);
+      inventoryChanged = true;
     }
-    write('products', products);
+  } else if (ACTIVE_STATUSES.has(nextStatus)) {
+    if (!o.stockDeducted) {
+      const products = read('products');
+      // Validar stock antes de reactivar un pedido cancelado
+      for (const item of o.items || []) {
+        if (!isLocalStockItem(item)) continue;
+        const prod = products.find(p => p.id === item.id);
+        const qty = Math.max(0, Number(item.qty || 0));
+        if (prod && Number(prod.stock || 0) < qty) {
+          return { error: 'Sin stock suficiente para reactivar: ' + prod.name };
+        }
+      }
+      deductOrderStock(o, products);
+      write('products', products);
+      inventoryChanged = true;
+    }
+  }
+
+  if (inventoryChanged) {
     clearCatalogCache();
-    o.restored = true;
   }
 
   o.status = nextStatus;
