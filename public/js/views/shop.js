@@ -1,7 +1,7 @@
 import { state } from '../state.js';
 import { GAMES } from '../games.js';
 import { esc, cop, eff } from '../utils.js';
-import { addApiCardToCart } from './cart.js';
+import { addApiCardToCart, addToCart } from './cart.js';
 
 const SHOP_PAGE_SIZE = 20;
 
@@ -279,7 +279,7 @@ function normalizeExtraCard(c, game) {
   };
 }
 
-function cardHtml(p, i) {
+function cardHtml(p, i = 0) {
   if (!(p.stock > 0) || !(p.price > 0)) return '';
   const g = GAMES[p.game] || { short: '', color: '#444' };
   const imgSrc = resolveCardImg(p);
@@ -295,7 +295,7 @@ function cardHtml(p, i) {
       <h3 data-open="${esc(p.id)}" style="cursor:pointer">${esc(p.name)}</h3>
       <p class="m">${esc(g.short)}, ${esc(p.set || '')}${p.num ? ' #' + esc(p.num) : ''}${isApi ? ' · Encargo' : ''}</p>
       <div class="pr"><b>${cop(eff(p))}</b></div>
-      <button class="btn${isApi ? ' g' : ''}" data-add-card="${esc(p.id)}">${isApi ? 'Encargar' : 'Agregar'}</button>
+      <button type="button" class="btn${isApi ? ' g' : ''}" data-add-card="${esc(p.id)}">${isApi ? 'Encargar' : 'Agregar'}</button>
     </div>
   </article>`;
 }
@@ -441,7 +441,7 @@ function latestAddedHtml() {
   const visible = allStock.slice(0, latestLimit);
   return `<div id="latest-section">
   <div class="sechead" style="margin-top:16px"><h2>Últimas llegadas</h2></div>
-  <div class="grid" style="margin-bottom:24px">${visible.map(cardHtml).join('')}</div>
+  <div class="grid" style="margin-bottom:24px">${visible.map((p, i) => cardHtml(p, i)).join('')}</div>
   </div>`;
 }
 
@@ -555,7 +555,7 @@ function openCardModal(p) {
         ${isApi ? `<p style="margin:0;color:#facc15;font-size:.88rem">Encargo externo: no está en inventario local; se notificará al confirmar.</p>` : ''}
         ${twin ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0">${variantBox(p, true)}${variantBox(twin, false)}</div>` : ''}
         <div style="font-size:1.5rem;margin:8px 0;color:#fff">${p.disc ? `<s style="opacity:.5;font-size:1.05rem;margin-right:8px">${cop(p.price)}</s>` : ''}<b>${cop(eff(p))}</b></div>
-        <button class="btn" data-add-card="${esc(p.id)}" data-close style="padding:12px 18px;font-size:1rem">${isApi ? 'Agregar como encargo' : 'Agregar al carrito'}</button>
+        <button type="button" class="btn" data-add-card="${esc(p.id)}" data-close style="padding:12px 18px;font-size:1rem">${isApi ? 'Agregar como encargo' : 'Agregar al carrito'}</button>
       </div>
     </div>`;
   el.addEventListener('click', e => {
@@ -581,14 +581,17 @@ function refreshFiltersAndGrid() {
 document.addEventListener('click', (e) => {
   const addCardBtn = e.target.closest('[data-add-card]');
   if (addCardBtn) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
     const id = addCardBtn.dataset.addCard;
     const p = state.products.find(x => x.id === id);
-    if (p && (p._extra || p.encargo || p.source === 'api')) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
+    if (!p) return;
+    if (p._extra || p.encargo || p.source === 'api') {
       addApiCardToCart({ ...p, priceCop: eff(p) });
-      return;
+    } else {
+      addToCart(id);
     }
+    return;
   }
   const pageBtn = e.target.closest('[data-shop-page]');
   if (pageBtn && !pageBtn.disabled) {
