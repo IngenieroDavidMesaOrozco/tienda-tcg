@@ -96,6 +96,7 @@ function normalizeSettingsPatch(raw = {}) {
 (function migrateProductImages() {
   try {
     const list = read('products');
+    if (!Array.isArray(list) || !list.length) return;
     let moved = 0;
     for (const p of list) {
       if (!/^\/uploads\/img[a-f0-9]+\.(jpg|png|webp|gif|avif)$/i.test(p.img || '')) continue;
@@ -120,7 +121,8 @@ export async function adminRoutes(q, r, p, b) {
   const [, , , col, key] = p.split('/'), m = q.method;
   try {
     if (col === 'import' && m === 'POST') {
-      const result = await importCsv(b);
+      const payload = b && typeof b === 'object' ? b : {};
+      const result = await importCsv(payload);
       clearCatalogCache();
       return json(r, 200, result);
     }
