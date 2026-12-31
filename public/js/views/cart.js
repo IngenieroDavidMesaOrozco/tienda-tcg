@@ -47,30 +47,60 @@ const waLink = (wa, text) => {
   return num ? `https://wa.me/${num}?text=${encodeURIComponent(text)}` : '';
 };
 
-const cartItems = () =>
-  Object.entries(state.cart)
-    .map(([id, q]) => {
-      const p = find(id);
-      if (p) return { p, q, encargo: false };
-      const ext = findApi(id);
-      if (ext) return { p: ext, q, encargo: true };
-      const prod = state.products.find(x => x.id === id);
-      if (prod && prod._extra) {
-        const extFromProd = {
-          id: prod.id,
-          name: prod.name,
-          game: prod.game || 'mtg',
-          foil: Boolean(prod.foil),
-          price: Number(eff(prod) || prod.price || 5000),
-          encargo: true,
-          source: 'api'
-        };
-        apiCart()[id] = extFromProd;
-        return { p: extFromProd, q, encargo: true };
-      }
-      return null;
-    })
-    .filter(Boolean);
+const cartItems = () => {
+  const entries = Object.entries(state.cart || {});
+  const valid = [];
+  let changed = false;
+
+  for (const [id, rawQty] of entries) {
+    const q = Math.floor(Number(rawQty) || 0);
+    if (q < 1) {
+      delete state.cart[id];
+      delete apiCart()[id];
+      changed = true;
+      continue;
+    }
+
+    const p = find(id);
+    if (p) {
+      valid.push({ p, q, encargo: false });
+      continue;
+    }
+
+    const ext = findApi(id);
+    if (ext) {
+      valid.push({ p: ext, q, encargo: true });
+      continue;
+    }
+
+    const prod = state.products.find(x => x.id === id && x._extra);
+    if (prod) {
+      const extFromProd = {
+        id: prod.id,
+        name: prod.name,
+        game: prod.game || 'mtg',
+        foil: Boolean(prod.foil),
+        price: Number(eff(prod) || prod.price || 5000),
+        encargo: true,
+        source: 'api'
+      };
+      apiCart()[id] = extFromProd;
+      valid.push({ p: extFromProd, q, encargo: true });
+      continue;
+    }
+
+    delete state.cart[id];
+    delete apiCart()[id];
+    changed = true;
+  }
+
+  if (changed) {
+    saveCart();
+    updateBadge();
+  }
+
+  return valid;
+};
 
 const unitPrice = p => (p.stock !== undefined && !p.encargo ? eff(p) : Number(p.price || 0));
 const total = it => it.reduce((a, x) => a + unitPrice(x.p) * x.q, 0);
@@ -81,7 +111,10 @@ const itemsHtml = it => it.map(x => {
   return `<div class="row"><span>${esc(x.p.name)}${x.p.foil ? ' <span class="m">(Foil)</span>' : ''}${tag}<br><span class="m">${cop(unitPrice(x.p))}${maxNote}</span></span><span><button type="button" class="btn g" data-a="q:${esc(x.p.id)}:-1">-</button> ${x.q} <button type="button" class="btn g" data-a="q:${esc(x.p.id)}:1">+</button></span></div>`;
 }).join('');
 
-export const updateBadge = () => { $('#ncart').textContent = 'Carrito (' + cartCount() + ')'; };
+export const updateBadge = () => {
+  const b = $('#ncart');
+  if (b) b.textContent = 'Carrito (' + cartCount() + ')';
+};
 
 export function addToCart(id) {
   const p = find(id);
@@ -96,15 +129,23 @@ export function addToCart(id) {
   updateBadge();
   toast(p.name + ' agregada al carrito');
   const b = $('#ncart');
-  b.classList.remove('bump');
-  void b.offsetWidth;
-  b.classList.add('bump');
+  if (b) {
+    b.classList.remove('bump');
+    void b.offsetWidth;
+    b.classList.add('bump');
+  }
 }
 
 export function changeQty(id, d) {
   const p = find(id);
   const ext = !p ? findApi(id) : null;
-  if (!p && !ext) return;
+  if (!p && !ext) {
+    delete state.cart[id];
+    delete apiCart()[id];
+    saveCart();
+    updateBadge();
+    return openCart();
+  }
   const n = (state.cart[id] || 0) + d;
   if (p && n > p.stock) return toast(`Solo hay ${p.stock} en stock de esta carta`);
   if (n <= 0) {
@@ -122,8 +163,17 @@ export function changeQty(id, d) {
 }
 
 export function openCart() {
+  const hadEntries = Object.keys(state.cart || {}).length > 0;
   const it = cartItems();
-  if (!it.length) return modal.open('<h2>Carrito</h2><div class="em">Tu carrito está vacío.</div><button class="btn g" data-a="x">Cerrar</button>');
+  if (hadEntries && !it.length) {
+    state.cart = {};
+    state.apiCart = {};
+    saveCart();
+    updateBadge();
+  }
+  if (!it.length) {
+    return modal.open('<h2>Carrito</h2><div class="em">Tu carrito está vacío.</div><button class="btn g" data-a="x">Cerrar</button>');
+  }
   const s = state.settings;
   const hasEncargo = it.some(x => x.encargo);
   modal.open(`
@@ -161,7 +211,10 @@ function fixModal() {
   const md = document.getElementById('md');
   if (!md) return;
   md.onclick = null;
-  if (!md.dataset.fixed) { md.dataset.fixed = '1'; md.addEventListener('click', e => { if (e.target === md) modal.close(); }); }
+  if (!md.dataset.fixed) {
+    md.dataset.fixed = '1';
+    md.addEventListener('click', e => { if (e.target === md) modal.close(); });
+  }
 }
 
 document.addEventListener('click', e => {
