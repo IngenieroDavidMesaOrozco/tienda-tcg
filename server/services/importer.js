@@ -10,6 +10,7 @@ import { getCardKingdomPrice } from './cardkingdom.js';
 const UA = { 'User-Agent': `TiendaTCG/2.0 (${config.base})`, Accept: 'application/json;q=0.9,*/*;q=0.8' };
 const IMG = path.join(config.publicDir, 'img/cards');
 const wait = ms => new Promise(r => setTimeout(r, ms));
+
 export const condOf = s => {
   s = String(s).toLowerCase();
   return /near|^nm|mint/.test(s) ? 'NM'
@@ -19,6 +20,7 @@ export const condOf = s => {
     : /damag|^dmg|poor/.test(s) ? 'DMG'
     : 'NM';
 };
+
 const usdFor = (c, f) => {
   const p = c.prices || {};
   const v = f === 'foil' ? p.usd_foil : f === 'etched' ? p.usd_etched : p.usd;
@@ -28,36 +30,85 @@ const usdFor = (c, f) => {
 async function pool(items, n, fn) {
   let i = 0;
   await Promise.all(Array.from({ length: n }, async () => {
-    while (i < items.length) await fn(items[i++]).catch(() => {});
+    while (i < items.length) {
+      const idx = i++;
+      try { await fn(items[idx]); } catch {}
+    }
   }));
 }
 
 async function scryfall(ids) {
   const out = new Map();
   for (let i = 0; i < ids.length; i += 75) {
-    const r = await fetch('https://api.scryfall.com/cards/collection', {
-      method: 'POST',
-      headers: { ...UA, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifiers: ids.slice(i, i + 75).map(id => ({ id })) })
-    });
-    if (!r.ok) throw new Error('Scryfall respondió ' + r.status);
-    for (const c of (await r.json()).data) out.set(c.id, c);
-    if (i + 75 < ids.length) await wait(600);
+    const batch = ids.slice(i, i + 75);
+    try {
+      const r = await fetch('https://api.scryfall.com/cards/collection', {
+        method: 'POST',
+        headers: { ...UA, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifiers: batch.map(id => ({ id })) }),
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!r.ok) {
+        if (r.status === 429) await wait(1500);
+        continue;
+      }
+      const data = await r.json();
+      for (const c of (data.data || [])) {
+        if (c?.id) out.set(c.id, c);
+      }
+    } catch {}
+    if (i + 75 < ids.length) await wait(350);
   }
   return out;
 }
 
-async function saveImage(c) {
-  const url = (c.image_uris || c.card_faces?.[0]?.image_uris || {}).normal;
-  if (!url) return '';
-  fs.mkdirSync(IMG, { recursive: true });
-  const f = path.join(IMG, c.id + '.jpg');
-  if (!fs.existsSync(f)) {
-    const r = await fetch(url, { headers: UA });
-    if (!r.ok) return '';
-    fs.writeFileSync(f, Buffer.from(await r.arrayBuffer()));
+function fileLooksValid(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) return false;
+    const st = fs.statSync(filePath);
+    return st.isFile() && st.size > 512;
+  } catch {
+    return false;
   }
-  return '/img/cards/' + c.id + '.jpg';
+}
+
+async function saveImage(c) {
+  const faces = Array.isArray(c.card_faces) ? c.card_faces : [];
+  const url =
+    c.image_uris?.normal ||
+    c.image_uris?.large ||
+    faces[0]?.image_uris?.normal ||
+    faces[0]?.image_uris?.large ||
+    '';
+  if (!url || !c.id) return '';
+
+  fs.mkdirSync(IMG, { recursive: true });
+  const safeId = String(c.id).replace(/[^a-zA-Z0-9_-]/g, '');
+  const f = path.join(IMG, safeId + '.jpg');
+  const tmp = f + '.tmp';
+
+  if (fileLooksValid(f)) return '/img/cards/' + safeId + '.jpg';
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await fetch(url, {
+        headers: { 'User-Agent': UA['User-Agent'], Accept: 'image/*,*/*;q=0.8' },
+        signal: AbortSignal.timeout(12000)
+      });
+      if (r.ok) {
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (buf.length > 512) {
+          fs.writeFileSync(tmp, buf);
+          fs.renameSync(tmp, f);
+          return '/img/cards/' + safeId + '.jpg';
+        }
+      }
+      if (r.status === 429) await wait(1200);
+    } catch {}
+    await wait(250);
+  }
+  try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch {}
+  return url; // Respaldo directo si el disco de Hostinger bloquea o tarda
 }
 
 function upsert(list, incoming, mode) {
@@ -110,10 +161,13 @@ async function importMagic(rows, mode, warnings, stats) {
   }
 
   let cards = new Map();
-  let imgs = new Map();
+  const imgs = new Map();
   try {
     cards = await scryfall([...new Set([...groups.values()].map(g => g.id))]);
-    await pool([...cards.values()], 6, async c => imgs.set(c.id, await saveImage(c)));
+    await pool([...cards.values()], 4, async c => {
+      const saved = await saveImage(c);
+      if (saved) imgs.set(c.id, saved);
+    });
   } catch (err) {
     warnings.push('No se pudo conectar con Scryfall (' + err.message + '). Se importaron las cartas con los datos del CSV de ManaBox.');
   }
@@ -122,7 +176,7 @@ async function importMagic(rows, mode, warnings, stats) {
   for (const g of groups.values()) {
     const c = cards.get(g.id);
     const cardName = c ? c.name : g.name;
-    const ck = await getCardKingdomPrice({ scryfallId: g.id, name: cardName, isFoil: g.finish !== 'normal' });
+    const ck = await getCardKingdomPrice({ scryfallId: g.id, name: cardName, isFoil: g.finish !== 'normal' }).catch(() => null);
     const usd = ck?.priceRetail
       ?? (c ? usdFor(c, g.finish) : null)
       ?? (g.purchaseCurrency === 'USD' && g.purchasePrice > 0 ? g.purchasePrice : null);
@@ -249,15 +303,19 @@ export function exportCsv() {
 export async function fillImages(limit = 60) {
   const list = read('products');
   let n = 0;
-  for (const p of list.filter(x => x.game === 'mtg' && x.cat === 'single' && !x.img).slice(0, limit)) {
+  for (const p of list.filter(x => x.game === 'mtg' && x.cat === 'single' && (!x.img || (x.img.startsWith('/img/cards/') && !fileLooksValid(path.join(config.publicDir, x.img))))).slice(0, limit)) {
     try {
-      const r = await fetch('https://api.scryfall.com/cards/named?fuzzy=' + encodeURIComponent(p.name), { headers: UA });
+      const url = p.sid
+        ? 'https://api.scryfall.com/cards/' + encodeURIComponent(p.sid)
+        : 'https://api.scryfall.com/cards/named?fuzzy=' + encodeURIComponent(p.name);
+      const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(12000) });
       if (r.ok) {
-        const img = await saveImage(await r.json());
+        const card = await r.json();
+        const img = await saveImage({ ...card, id: p.sid || card.id });
         if (img) { p.img = img; n++; }
       }
     } catch {}
-    await wait(600);
+    await wait(350);
   }
   write('products', list);
   return n;
@@ -272,7 +330,7 @@ export async function refreshPrices() {
   let n = 0;
   for (const p of mtgSingles) {
     const isFoil = p.foil || (p.finish && p.finish !== 'normal');
-    const ck = await getCardKingdomPrice({ scryfallId: p.sid, name: p.name, isFoil });
+    const ck = await getCardKingdomPrice({ scryfallId: p.sid, name: p.name, isFoil }).catch(() => null);
     if (ck?.priceRetail > 0) {
       p.usd = ck.priceRetail;
       n++;
