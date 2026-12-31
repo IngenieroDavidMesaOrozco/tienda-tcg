@@ -13,18 +13,19 @@ const PAY = {
 const PICKUP_STORE = 'Oriente TCG';
 const PICKUP_ADDR = 'Calle 59 #38-55, Piso 2, Local 204, Portón del Tranvía';
 
-const find = id => state.products.find(x => x.id === id);
+const find = id => state.products.find(x => x.id === id && !x._extra);
 const apiCart = () => state.apiCart || (state.apiCart = {});
 const findApi = id => apiCart()[id];
 
 export function addApiCardToCart(card) {
   if (!card?.id) return;
+  const price = Number(card.priceCop ?? card.price ?? 5000);
   apiCart()[card.id] = {
     id: card.id,
-    name: card.name,
-    game: card.game || 'mtg',
+    name: card.name || 'Carta',
+    game: card.game || state.game || 'mtg',
     foil: Boolean(card.foil),
-    price: Number(card.priceCop || card.price || 0),
+    price: price > 0 ? price : 5000,
     encargo: true,
     source: 'api'
   };
@@ -52,11 +53,26 @@ const cartItems = () =>
       const p = find(id);
       if (p) return { p, q, encargo: false };
       const ext = findApi(id);
-      return ext ? { p: ext, q, encargo: true } : null;
+      if (ext) return { p: ext, q, encargo: true };
+      const prod = state.products.find(x => x.id === id);
+      if (prod && prod._extra) {
+        const extFromProd = {
+          id: prod.id,
+          name: prod.name,
+          game: prod.game || 'mtg',
+          foil: Boolean(prod.foil),
+          price: Number(eff(prod) || prod.price || 5000),
+          encargo: true,
+          source: 'api'
+        };
+        apiCart()[id] = extFromProd;
+        return { p: extFromProd, q, encargo: true };
+      }
+      return null;
     })
     .filter(Boolean);
 
-const unitPrice = p => (p.stock !== undefined ? eff(p) : Number(p.price || 0));
+const unitPrice = p => (p.stock !== undefined && !p.encargo ? eff(p) : Number(p.price || 0));
 const total = it => it.reduce((a, x) => a + unitPrice(x.p) * x.q, 0);
 
 const itemsHtml = it => it.map(x => {
@@ -69,7 +85,11 @@ export const updateBadge = () => { $('#ncart').textContent = 'Carrito (' + cartC
 
 export function addToCart(id) {
   const p = find(id);
-  if (!p) return;
+  if (!p) {
+    const ext = state.products.find(x => x.id === id && x._extra);
+    if (ext) return addApiCardToCart({ ...ext, priceCop: eff(ext) });
+    return;
+  }
   if ((state.cart[id] || 0) >= p.stock) return toast(`Solo hay ${p.stock} en stock de esta carta`);
   state.cart[id] = (state.cart[id] || 0) + 1;
   saveCart();
@@ -221,9 +241,22 @@ export async function submitOrder(d) {
 
     const items = Object.entries(state.cart).map(([id, qty]) => {
       const ext = findApi(id);
-      return ext
-        ? { id, qty, encargo: true, source: 'api', name: ext.name, price: ext.price }
-        : { id, qty };
+      if (ext) {
+        return { id, qty, encargo: true, source: 'api', game: ext.game, name: ext.name, price: ext.price };
+      }
+      const prod = state.products.find(x => x.id === id && x._extra);
+      if (prod) {
+        return {
+          id,
+          qty,
+          encargo: true,
+          source: 'api',
+          game: prod.game || 'mtg',
+          name: prod.name,
+          price: Number(eff(prod) || prod.price || 5000)
+        };
+      }
+      return { id, qty };
     });
 
     const summary = items.map(i => {
