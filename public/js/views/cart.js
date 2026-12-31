@@ -14,14 +14,56 @@ const PICKUP_STORE = 'Oriente TCG';
 const PICKUP_ADDR = 'Calle 59 #38-55, Piso 2, Local 204, Portón del Tranvía';
 
 const find = id => state.products.find(x => x.id === id);
+const apiCart = () => state.apiCart || (state.apiCart = {});
+const findApi = id => apiCart()[id];
+
+export function addApiCardToCart(card) {
+  if (!card?.id) return;
+  apiCart()[card.id] = {
+    id: card.id,
+    name: card.name,
+    game: card.game || 'mtg',
+    foil: Boolean(card.foil),
+    price: Number(card.priceCop || card.price || 0),
+    encargo: true,
+    source: 'api'
+  };
+  state.cart[card.id] = (state.cart[card.id] || 0) + 1;
+  saveCart();
+  updateBadge();
+  toast(`${card.name} agregada como encargo`);
+  const b = $('#ncart');
+  if (b) {
+    b.classList.remove('bump');
+    void b.offsetWidth;
+    b.classList.add('bump');
+  }
+}
+
 const waLink = (wa, text) => {
   let num = String(wa || '573122905164').replace(/\D/g, '');
   if (num.length === 10 && num.startsWith('3')) num = '57' + num;
   return num ? `https://wa.me/${num}?text=${encodeURIComponent(text)}` : '';
 };
-const cartItems = () => Object.entries(state.cart).map(([id, q]) => ({ p: find(id), q })).filter(x => x.p);
-const total = it => it.reduce((a, x) => a + eff(x.p) * x.q, 0);
-const itemsHtml = it => it.map(x => `<div class="row"><span>${esc(x.p.name)}${x.p.foil ? ' <span class="m">(Foil)</span>' : ''}<br><span class="m">${cop(eff(x.p))}${x.q >= x.p.stock ? ', máximo disponible: ' + x.p.stock : ''}</span></span><span><button type="button" class="btn g" data-a="q:${esc(x.p.id)}:-1">-</button> ${x.q} <button type="button" class="btn g" data-a="q:${esc(x.p.id)}:1">+</button></span></div>`).join('');
+
+const cartItems = () =>
+  Object.entries(state.cart)
+    .map(([id, q]) => {
+      const p = find(id);
+      if (p) return { p, q, encargo: false };
+      const ext = findApi(id);
+      return ext ? { p: ext, q, encargo: true } : null;
+    })
+    .filter(Boolean);
+
+const unitPrice = p => (p.stock !== undefined ? eff(p) : Number(p.price || 0));
+const total = it => it.reduce((a, x) => a + unitPrice(x.p) * x.q, 0);
+
+const itemsHtml = it => it.map(x => {
+  const maxNote = !x.encargo && x.q >= x.p.stock ? `, máximo disponible: ${x.p.stock}` : '';
+  const tag = x.encargo ? ' <span class="m">(Encargo - no en inventario)</span>' : '';
+  return `<div class="row"><span>${esc(x.p.name)}${x.p.foil ? ' <span class="m">(Foil)</span>' : ''}${tag}<br><span class="m">${cop(unitPrice(x.p))}${maxNote}</span></span><span><button type="button" class="btn g" data-a="q:${esc(x.p.id)}:-1">-</button> ${x.q} <button type="button" class="btn g" data-a="q:${esc(x.p.id)}:1">+</button></span></div>`;
+}).join('');
 
 export const updateBadge = () => { $('#ncart').textContent = 'Carrito (' + cartCount() + ')'; };
 
@@ -41,10 +83,16 @@ export function addToCart(id) {
 
 export function changeQty(id, d) {
   const p = find(id);
-  if (!p) return;
+  const ext = !p ? findApi(id) : null;
+  if (!p && !ext) return;
   const n = (state.cart[id] || 0) + d;
-  if (n > p.stock) return toast(`Solo hay ${p.stock} en stock de esta carta`);
-  if (n <= 0) delete state.cart[id]; else state.cart[id] = n;
+  if (p && n > p.stock) return toast(`Solo hay ${p.stock} en stock de esta carta`);
+  if (n <= 0) {
+    delete state.cart[id];
+    if (ext) delete apiCart()[id];
+  } else {
+    state.cart[id] = n;
+  }
   saveCart();
   updateBadge();
   const it = cartItems();
@@ -57,9 +105,11 @@ export function openCart() {
   const it = cartItems();
   if (!it.length) return modal.open('<h2>Carrito</h2><div class="em">Tu carrito está vacío.</div><button class="btn g" data-a="x">Cerrar</button>');
   const s = state.settings;
+  const hasEncargo = it.some(x => x.encargo);
   modal.open(`
     <h2>Tu pedido</h2>
     <div id="cart-items">${itemsHtml(it)}</div>
+    ${hasEncargo ? '<p class="m" style="color:var(--ac)">Este pedido incluye cartas de encargo que no están en el inventario local.</p>' : ''}
     <p><b>Total: <span id="cart-total">${cop(total(it))}</span></b></p>
     ${payBoxHtml(s, 'nequi')}
     <form class="f" id="cf" novalidate>
@@ -169,11 +219,23 @@ export async function submitOrder(d) {
       throw new Error('El comprobante no es válido o excede el tamaño permitido.');
     }
 
-    const items = Object.entries(state.cart).map(([id, qty]) => ({ id, qty }));
+    const items = Object.entries(state.cart).map(([id, qty]) => {
+      const ext = findApi(id);
+      return ext
+        ? { id, qty, encargo: true, source: 'api', name: ext.name, price: ext.price }
+        : { id, qty };
+    });
+
     const summary = items.map(i => {
       const p = find(i.id);
-      return p ? `${i.qty}x ${p.name}${p.foil ? ' (Foil)' : ''}` : `${i.qty}x ${i.id}`;
+      const label = p ? `${i.qty}x ${p.name}${p.foil ? ' (Foil)' : ''}` : `${i.qty}x ${i.name || i.id}`;
+      return i.encargo ? `${label} [ENCARGO - NO EN INVENTARIO]` : label;
     }).join(', ');
+
+    const encargosSummary = items
+      .filter(i => i.encargo)
+      .map(i => `${i.qty}x ${i.name || i.id}`)
+      .join(', ');
 
     const methodLabel = PAY[d.pay] || 'Transferencia';
     const r = await api('/api/orders', 'POST', {
@@ -185,21 +247,26 @@ export async function submitOrder(d) {
     if (r?.error) throw new Error(r.error);
 
     state.cart = {};
+    state.apiCart = {};
     saveCart();
     updateBadge();
     state.products = await api('/api/products');
     const s = state.settings;
+    const encargoLine = encargosSummary
+      ? `\n⚠️ *ENCARGO (NO EN INVENTARIO):* ${encargosSummary}`
+      : '';
     const msg = `Hola, acabo de hacer el pedido *${r.id}* por *${cop(r.total)}*.\n` +
       `Método: *${methodLabel}*\n` +
       `Productos: ${summary}\n` +
       `Cliente: ${name} (${phone})\n` +
-      `Recogida: ${PICKUP_STORE} - ${PICKUP_ADDR}\n\n` +
+      `Recogida: ${PICKUP_STORE} - ${PICKUP_ADDR}${encargoLine}\n\n` +
       'Ya subí el comprobante en la página. Quedo atento a la confirmación.';
     const waUrl = waLink(s.wa, msg);
 
     modal.open(`
       <h2>Pedido #${esc(r.id)} listo</h2>
       <p>Total: <b>${cop(r.total)}</b> por <b>${esc(methodLabel)}</b>.</p>
+      ${encargosSummary ? `<p class="m" style="color:var(--ac)"><b>Aviso de encargo:</b> ${esc(encargosSummary)} no están en tu inventario local y quedaron marcados para gestionar.</p>` : ''}
       <p class="m">Recogida en <b>${esc(PICKUP_STORE)}</b> (${esc(PICKUP_ADDR)}).</p>
       <p class="m">Recibimos tu comprobante. <b>Último paso:</b> avísanos por WhatsApp para coordinar la entrega.</p>
       ${waUrl ? `<p><a class="btn" id="wa-link" href="${esc(waUrl)}" target="_blank" rel="noopener">Abrir WhatsApp</a></p><p class="m">Si no se abrió solo, toca el botón de arriba.</p>` : ''}
