@@ -132,25 +132,66 @@ function getActiveLabel(game) {
 }
 
 function getBgImages() {
-  return [...new Set(state.products.filter(p => p.stock > 0 && p.img).map(p => p.img))];
+  const seen = new Set();
+  const out = [];
+  for (const p of state.products || []) {
+    if (!(p.stock > 0) || !p.img) continue;
+    const src = String(p.img).trim();
+    if (!/^(\/|https?:\/\/)/i.test(src) || seen.has(src)) continue;
+    seen.add(src);
+    out.push(src);
+  }
+  return out;
+}
+
+function preloadImage(src) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => resolve(true);
+    img.onerror = () => resolve(false);
+    img.src = src;
+  });
+}
+
+function applyCarouselFrame(imgs, idx) {
+  const heroEl = document.querySelector('.hero-bg-layer');
+  const fanSlots = [...document.querySelectorAll('.hero .fan i')];
+  if (!imgs.length) return;
+
+  const mainSrc = imgs[idx % imgs.length];
+  if (heroEl) heroEl.style.backgroundImage = `url("${mainSrc.replace(/"/g, '%22')}")`;
+
+  fanSlots.forEach((slot, k) => {
+    const src = imgs[(idx + k) % imgs.length];
+    slot.style.backgroundImage = `url("${src.replace(/"/g, '%22')}")`;
+    slot.style.backgroundSize = 'cover';
+    slot.style.backgroundPosition = 'center';
+  });
 }
 
 function startBgCarousel() {
   clearInterval(bgTimer);
+  const rawImgs = getBgImages();
+  if (!rawImgs.length) return;
+
   let idx = 0;
-  bgTimer = setInterval(() => {
+  applyCarouselFrame(rawImgs, idx);
+
+  bgTimer = setInterval(async () => {
     const heroEl = document.querySelector('.hero-bg-layer');
     const fan = document.querySelector('.hero .fan');
-    if (!heroEl && !fan) { clearInterval(bgTimer); return; }
+    if (!heroEl && !fan) {
+      clearInterval(bgTimer);
+      return;
+    }
     const imgs = getBgImages();
     if (!imgs.length) return;
+
     idx = (idx + 1) % imgs.length;
-    if (heroEl) heroEl.style.backgroundImage = `url('${imgs[idx]}')`;
-    if (fan && imgs.length >= 3) {
-      fan.querySelectorAll('i').forEach((slot, k) => {
-        slot.style.backgroundImage = `url('${imgs[(idx + k) % imgs.length]}')`;
-      });
-    }
+    const candidate = imgs[idx];
+    const ok = await preloadImage(candidate);
+    if (!ok && imgs.length === 1) return;
+    applyCarouselFrame(imgs, ok ? idx : (idx + 1) % imgs.length);
   }, 4000);
 }
 
@@ -369,7 +410,7 @@ const hero = () => {
   }));
 
   return `<section class="hero" style="position:relative;overflow:hidden;border-radius:18px;padding:40px 32px;margin-bottom:18px">
-    <div class="hero-bg-layer" style="position:absolute;inset:0;z-index:0;background-size:cover;background-position:center;opacity:0.2;filter:blur(10px);transform:scale(1.1);transition:background-image 0.9s ease;${c0 ? `background-image:url('${esc(c0)}');` : ''}"></div>
+    <div class="hero-bg-layer" style="position:absolute;inset:0;z-index:0;background-size:cover;background-position:center;opacity:0.2;filter:blur(10px);transform:scale(1.1);transition:background-image 0.9s ease;${c0 ? `background-image:url("${esc(c0)}");` : ''}"></div>
     <div style="position:absolute;inset:0;z-index:1;background:linear-gradient(90deg, rgba(10,11,20,0.92) 35%, rgba(10,11,20,0.55) 100%);"></div>
     <div style="position:relative;z-index:2">
       <h1>Tu próxima carta está aquí</h1>
@@ -379,9 +420,9 @@ const hero = () => {
       </div>
     </div>
     <div class="fan" aria-hidden="true" style="position:relative;z-index:2">
-      <i style="--c:#7c3aed;transition:background-image .6s ease;${c0 ? `background-image:url('${esc(c0)}');background-size:cover;background-position:center;` : ''}"></i>
-      <i style="--c:#f59e0b;transition:background-image .6s ease;${c1 ? `background-image:url('${esc(c1)}');background-size:cover;background-position:center;` : ''}"></i>
-      <i style="--c:#0e8fb0;transition:background-image .6s ease;${c2 ? `background-image:url('${esc(c2)}');background-size:cover;background-position:center;` : ''}"></i>
+      <i style="--c:#7c3aed;transition:background-image .6s ease;${c0 ? `background-image:url("${esc(c0)}");background-size:cover;background-position:center;` : ''}"></i>
+      <i style="--c:#f59e0b;transition:background-image .6s ease;${c1 ? `background-image:url("${esc(c1)}");background-size:cover;background-position:center;` : ''}"></i>
+      <i style="--c:#0e8fb0;transition:background-image .6s ease;${c2 ? `background-image:url("${esc(c2)}");background-size:cover;background-position:center;` : ''}"></i>
     </div>
   </section>`;
 };
