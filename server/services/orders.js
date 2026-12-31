@@ -36,20 +36,43 @@ export function createOrder(b = {}) {
 
   const products = read('products');
   const items = [];
+  const encargos = [];
   let total = 0;
 
   for (const i of b.items || []) {
-    const x = products.find(y => y.id === i.id);
     const n = Math.floor(Number(i.qty) || 0);
-    if (!x || n < 1 || n > Number(x.stock || 0)) {
-      return { error: 'Sin stock suficiente: ' + (x ? x.name : 'producto') };
+    if (n < 1) return { error: 'Cantidad inválida en el carrito' };
+
+    const x = products.find(y => y.id === i.id);
+    const isEncargo = Boolean(i.encargo || i.source === 'api' || !x);
+
+    if (isEncargo) {
+      const price = Math.max(0, Math.round(Number(i.price || x?.price || 0)));
+      if (!price) return { error: 'Encargo sin precio: ' + (i.name || i.id) };
+      const itemObj = {
+        id: i.id,
+        name: String(i.name || x?.name || i.id).slice(0, 140),
+        qty: n,
+        price,
+        encargo: true,
+        source: 'api',
+        inInventory: false
+      };
+      total += price * n;
+      items.push(itemObj);
+      encargos.push(itemObj);
+      continue;
+    }
+
+    if (n > Number(x.stock || 0)) {
+      return { error: 'Sin stock suficiente: ' + x.name };
     }
     const base = Number(priceOf(x) || 0);
     if (!base) return { error: 'Producto sin precio: ' + x.name };
     const disc = Math.min(90, Math.max(0, Number(x.disc) || 0));
     const price = Math.round(base * (1 - disc / 100));
     total += price * n;
-    items.push({ id: x.id, name: x.name, qty: n, price });
+    items.push({ id: x.id, name: x.name, qty: n, price, encargo: false });
   }
 
   if (!items.length) return { error: 'El carrito está vacío' };
@@ -67,6 +90,8 @@ export function createOrder(b = {}) {
   const order = {
     id: uid('o'),
     items,
+    encargos,
+    hasEncargo: encargos.length > 0,
     total,
     cust,
     pay,
@@ -80,9 +105,30 @@ export function createOrder(b = {}) {
   const currentOrders = read('orders');
   write('orders', [...currentOrders, order]);
 
+  if (encargos.length) {
+    const currentRequests = read('requests');
+    const requestsList = Array.isArray(currentRequests) ? currentRequests : [];
+    const mapped = encargos.map(e => ({
+      id: uid('r'),
+      orderId: order.id,
+      game: 'mtg',
+      name: e.name,
+      qty: e.qty,
+      price: e.price,
+      who: cust.name,
+      contact: cust.phone || cust.email,
+      source: 'api',
+      inInventory: false,
+      status: 'pendiente_encargo',
+      ts: Date.now()
+    }));
+    write('requests', [...requestsList, ...mapped]);
+  }
+
   return {
     id: order.id,
     total,
+    hasEncargo: encargos.length > 0,
     payUrl: pay === 'wompi' && wompiReady() ? checkoutUrl(order) : null
   };
 }
@@ -97,6 +143,7 @@ export function updateOrder(id, patch = {}) {
   if (nextStatus === 'pagado' && !o.applied) {
     const products = read('products');
     for (const i of o.items || []) {
+      if (i.encargo || i.source === 'api') continue;
       const p = products.find(x => x.id === i.id);
       if (p) p.stock = Math.max(0, Number(p.stock || 0) - Number(i.qty || 0));
     }
@@ -108,6 +155,7 @@ export function updateOrder(id, patch = {}) {
   if (nextStatus === 'cancelado' && o.applied && !o.restored) {
     const products = read('products');
     for (const i of o.items || []) {
+      if (i.encargo || i.source === 'api') continue;
       const p = products.find(x => x.id === i.id);
       if (p) p.stock = Math.max(0, Number(p.stock || 0) + Number(i.qty || 0));
     }
