@@ -104,6 +104,11 @@ const GAME_COLORS = {
   ]
 };
 
+/**
+ * Extrae el UUID de Scryfall desde `p.sid` o desde la ruta local de la imagen.
+ * @param {object} p Producto/carta.
+ * @returns {string} UUID encontrado o cadena vacía.
+ */
 function extractCardUuid(p) {
   if (p?.sid) return String(p.sid).trim();
   const raw = p?.img ? String(p.img).trim() : '';
@@ -111,12 +116,23 @@ function extractCardUuid(p) {
   return match ? match[1] : '';
 }
 
+/**
+ * Construye la URL de respaldo en la API pública de Scryfall para una carta MTG.
+ * @param {object} p Producto/carta.
+ * @returns {string} URL de imagen de respaldo o cadena vacía.
+ */
 function scryfallFallbackUrl(p) {
   const id = extractCardUuid(p);
   if (!id) return '';
   return `https://api.scryfall.com/cards/${encodeURIComponent(id)}?format=image&version=normal`;
 }
 
+/**
+ * Resuelve la URL de imagen más confiable para mostrar una carta.
+ * Prioriza el fallback de Scryfall cuando la ruta local apunta a un UUID cacheado.
+ * @param {object} p Producto/carta.
+ * @returns {string} URL de imagen final.
+ */
 function resolveCardImg(p) {
   const rawImg = p?.img ? String(p.img).trim() : '';
   const fallback = scryfallFallbackUrl(p);
@@ -127,6 +143,11 @@ function resolveCardImg(p) {
   return fallback;
 }
 
+/**
+ * Genera el HTML del panel de filtros (tipos y colores) según el juego activo.
+ * @param {string} game Código del juego (`mtg`, `pkm`, `ygo`, `op`).
+ * @returns {string} HTML del contenedor `#filter-panel`.
+ */
 function renderFilterBar(game) {
   const types = GAME_FILTERS[game] || [];
   const colors = GAME_COLORS[game] || [];
@@ -149,6 +170,11 @@ function renderFilterBar(game) {
   return `<div class="filter-panel" id="filter-panel">${typeHtml}${colorHtml}</div>`;
 }
 
+/**
+ * Construye la etiqueta legible de los filtros activos para el encabezado de resultados.
+ * @param {string} game Código del juego activo.
+ * @returns {string} Etiqueta combinada o `'Todas'`.
+ */
 function getActiveLabel(game) {
   const parts = [];
   const t = (GAME_FILTERS[game] || []).find(x => x.v === selectedType);
@@ -158,6 +184,11 @@ function getActiveLabel(game) {
   return parts.length ? parts.join(' - ') : 'Todas';
 }
 
+/**
+ * Recolecta URLs únicas de imágenes de productos en stock para el carrusel del hero.
+ * Omite imágenes marcadas como fallidas en `failedBgUrls`.
+ * @returns {string[]} Lista de URLs válidas.
+ */
 function getBgImages() {
   const seen = new Set();
   const out = [];
@@ -171,6 +202,12 @@ function getBgImages() {
   return out;
 }
 
+/**
+ * Precarga una imagen en memoria con tiempo límite; si falla la agrega a `failedBgUrls`.
+ * @param {string} src URL de la imagen.
+ * @param {number} [timeoutMs=2500] Tiempo máximo de espera en milisegundos.
+ * @returns {Promise<boolean>} `true` si cargó correctamente, `false` en error o timeout.
+ */
 function preloadImage(src, timeoutMs = 2500) {
   return new Promise(resolve => {
     const img = new Image();
@@ -189,6 +226,11 @@ function preloadImage(src, timeoutMs = 2500) {
   });
 }
 
+/**
+ * Precarga en lotes hasta 8 imágenes válidas para alimentar `bgPool` del carrusel.
+ * Evita ejecuciones concurrentes mediante la bandera `bgWarming`.
+ * @returns {Promise<void>}
+ */
 async function warmBgPool() {
   if (bgWarming) return;
   bgWarming = true;
@@ -209,6 +251,11 @@ async function warmBgPool() {
   }
 }
 
+/**
+ * Aplica un fotograma del carrusel al fondo del hero y a las tarjetas decorativas `.fan i`.
+ * @param {string[]} imgs Lista base de URLs de respaldo.
+ * @param {number} idx Índice actual de rotación.
+ */
 function applyCarouselFrame(imgs, idx) {
   const heroEl = document.querySelector('.hero-bg-layer');
   const fanSlots = [...document.querySelectorAll('.hero .fan i')];
@@ -226,6 +273,10 @@ function applyCarouselFrame(imgs, idx) {
   });
 }
 
+/**
+ * Inicia (o reinicia) el temporizador de rotación de imágenes de fondo del hero cada 4s.
+ * Se detiene automáticamente si los elementos del hero ya no están en el DOM.
+ */
 function startBgCarousel() {
   clearInterval(bgTimer);
   const rawImgs = getBgImages();
@@ -252,6 +303,13 @@ function startBgCarousel() {
   }, 4000);
 }
 
+/**
+ * Normaliza una carta proveniente de la API externa al formato interno de producto.
+ * Mantiene `encargo: true`, `_extra: true` y `source: 'api'` para seguimiento interno/admin.
+ * @param {object} c Objeto crudo devuelto por el catálogo externo.
+ * @param {string} game Código del juego asociado.
+ * @returns {object} Carta normalizada.
+ */
 function normalizeExtraCard(c, game) {
   const id = String(c.id || `ext-${game}-${encodeURIComponent(`${c.name || ''}-${c.set || ''}-${c.num || ''}`)}`);
   const price = Number(c.price) > 0 ? Number(c.price) : 5000;
@@ -279,6 +337,13 @@ function normalizeExtraCard(c, game) {
   };
 }
 
+/**
+ * Renderiza el HTML de una tarjeta de producto en la grilla.
+ * Para el cliente siempre se muestra de forma neutral (sin etiquetas de "Encargo").
+ * @param {object} p Producto o carta.
+ * @param {number} [i=0] Índice en la grilla (usado para variable CSS `--i`).
+ * @returns {string} HTML del `<article>` o cadena vacía si no tiene stock/precio.
+ */
 function cardHtml(p, i = 0) {
   if (!(p.stock > 0) || !(p.price > 0)) return '';
   const g = GAMES[p.game] || { short: '', color: '#444' };
@@ -299,6 +364,12 @@ function cardHtml(p, i = 0) {
   </article>`;
 }
 
+/**
+ * Evalúa si un producto cumple con el filtro de color/tipo elemental seleccionado.
+ * @param {object} p Producto o carta.
+ * @param {string} game Código del juego (`mtg`, `pkm`, `op`).
+ * @returns {boolean} `true` si coincide con el filtro activo.
+ */
 function matchesColorFilter(p, game) {
   if (selectedColor === 'all') return true;
   const hay = `${p.color || ''} ${p.colors || ''} ${p.type || ''} ${p.note || ''}`.toLowerCase();
@@ -324,6 +395,12 @@ function matchesColorFilter(p, game) {
   return true;
 }
 
+/**
+ * Genera el bloque HTML de paginación inferior de la grilla.
+ * @param {number} totalItems Cantidad total de resultados.
+ * @param {number} page Página actual (base 1).
+ * @returns {string} HTML del paginador o cadena vacía si cabe en una sola página.
+ */
 function paginationHtml(totalItems, page) {
   const totalPages = Math.max(1, Math.ceil(totalItems / SHOP_PAGE_SIZE));
   if (totalPages <= 1) return '';
@@ -339,6 +416,14 @@ function paginationHtml(totalItems, page) {
     </div>`;
 }
 
+/**
+ * Consulta `/api/catalog/search` para completar resultados cuando el inventario local
+ * no llena una página completa. Agrega las cartas encontradas a `state.products`.
+ * @param {string} game Código del juego.
+ * @param {string} q Texto de búsqueda.
+ * @param {string} type Filtro de tipo activo.
+ * @returns {Promise<void>}
+ */
 async function fetchExternalFallback(game, q, type) {
   const key = `${game}|${type}|${q.toLowerCase()}`;
   if (key === externalKey || externalLoading) return;
@@ -348,7 +433,9 @@ async function fetchExternalFallback(game, q, type) {
     const params = new URLSearchParams({ game, q, type, page: '1' });
     const res = await fetch(`/api/catalog/search?${params.toString()}`);
     const data = res.ok ? await res.json() : [];
-    const list = Array.isArray(data) ? data : [];
+    const list = Array.isArray(data)
+      ? data
+      : (data?.cards || data?.results || data?.items || []);
     externalCards = list
       .filter(c => c && (c.game === game || !c.game))
       .map(c => normalizeExtraCard({ ...c, game }, game));
@@ -366,6 +453,11 @@ async function fetchExternalFallback(game, q, type) {
   }
 }
 
+/**
+ * Construye el HTML de la grilla principal combinando stock local y fallback externo,
+ * aplicando filtros de búsqueda, tipo, color y paginación.
+ * @returns {string} HTML de encabezado, tarjetas y paginador.
+ */
 export function gridHtml() {
   const { f, game } = state;
   const q = (f.q || '').toLowerCase().trim();
@@ -432,6 +524,10 @@ export function gridHtml() {
     + paginationHtml(combined.length, shopPage);
 }
 
+/**
+ * Renderiza la sección "Últimas llegadas" en la página de inicio con el stock local más reciente.
+ * @returns {string} HTML de la sección o cadena vacía si no hay inventario.
+ */
 function latestAddedHtml() {
   const allStock = state.products
     .filter(p => p.stock > 0 && p.price > 0 && !p._extra)
@@ -444,6 +540,11 @@ function latestAddedHtml() {
   </div>`;
 }
 
+/**
+ * Renderiza el banner hero principal con carrusel de fondo y botones de categorías.
+ * Destaca el botón de Pokémon (`pkm`) con la clase primaria `btn`.
+ * @returns {string} HTML del hero.
+ */
 const hero = () => {
   const s = state.settings || {};
   const imgs = getBgImages();
@@ -458,10 +559,10 @@ const hero = () => {
     return true;
   });
 
-  const ctas = visibleGames.map(([key, g], idx) => ({
+  const ctas = visibleGames.map(([key, g]) => ({
     key,
     label: `Ver ${g.short}`,
-    cls: idx === 0 ? 'btn' : 'btn g'
+    cls: key === 'pkm' ? 'btn' : 'btn g'
   }));
 
   return `<section class="hero" style="position:relative;overflow:hidden;border-radius:18px;padding:40px 32px;margin-bottom:18px">
@@ -482,14 +583,30 @@ const hero = () => {
   </section>`;
 };
 
+/**
+ * Renderiza el encabezado compacto para la vista de catálogo de un juego específico.
+ * @param {object} g Configuración del juego obtenida de `GAMES`.
+ * @returns {string} HTML de la cabecera `.ghero`.
+ */
 const gameHero = g => `<section class="ghero" style="--c:${g.color}"><h1>${esc(g.name)}</h1><p>${GAME_DESC[state.game] || ''}</p></section>`;
 
+/**
+ * Renderiza la franja de confianza (pagos, recogida en tienda y compra de cartas).
+ * @returns {string} HTML de la sección `.trust`.
+ */
 const trust = () => `<section class="trust">
   <div><b>Pago por transferencia</b><span class="m">Nequi y Bancolombia directo</span></div>
   <div><b>Recogida en tienda</b><span class="m">Oriente TCG - Calle 59 #38-55, Piso 2, Local 204</span></div>
   <div><b>Compramos tus cartas</b><span class="m">Mándanos una foto y te ofrecemos</span></div>
 </section>`;
 
+/**
+ * Vista principal de la tienda.
+ * Sin `game` válido muestra la portada (`hero`, `latestAddedHtml`, `trust`);
+ * con un juego válido resetea filtros/búsqueda al cambiar y muestra el catálogo.
+ * @param {string} [game] Código del juego a renderizar.
+ * @returns {Promise<string>} HTML completo de la vista.
+ */
 export async function shopView(game) {
   if (state.game !== game) {
     selectedType = 'all';
@@ -498,6 +615,7 @@ export async function shopView(game) {
     externalCards = [];
     externalKey = '';
     latestLimit = 25;
+    if (state.f) state.f.q = '';
   }
   state.game = game;
   const g = GAMES[game];
@@ -516,6 +634,11 @@ export async function shopView(game) {
   <div class="grid" id="grid">${gridHtml()}</div>`;
 }
 
+/**
+ * Abre el modal de detalle de una carta, permitiendo alternar entre variantes Normal/Foil
+ * si existe una carta gemela en `state.products`.
+ * @param {object} p Producto o carta seleccionada.
+ */
 function openCardModal(p) {
   if (!p || !(p.stock > 0) || !(p.price > 0)) return;
   document.getElementById('card-modal')?.remove();
@@ -567,6 +690,9 @@ function openCardModal(p) {
   document.body.appendChild(el);
 }
 
+/**
+ * Reinicia la paginación a la página 1 y vuelve a renderizar la barra de filtros y la grilla.
+ */
 function refreshFiltersAndGrid() {
   shopPage = 1;
   const fp = document.getElementById('filter-panel');
@@ -575,6 +701,10 @@ function refreshFiltersAndGrid() {
   if (gEl) gEl.innerHTML = gridHtml();
 }
 
+/**
+ * Delegación global de clics para agregar cartas, paginar, filtrar por tipo/color
+ * y abrir el modal de detalle.
+ */
 document.addEventListener('click', (e) => {
   const addCardBtn = e.target.closest('[data-add-card]');
   if (addCardBtn) {
@@ -620,6 +750,9 @@ document.addEventListener('click', (e) => {
   }
 });
 
+/**
+ * Reinicia la paginación a la página 1 cada vez que cambia el texto del buscador `#q`.
+ */
 document.addEventListener('input', (e) => {
   if (e.target && e.target.id === 'q') {
     shopPage = 1;
