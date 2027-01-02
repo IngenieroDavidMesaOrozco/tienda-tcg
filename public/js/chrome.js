@@ -4,7 +4,7 @@ import { GAMES } from './games.js';
 import { esc, $ } from './utils.js';
 
 export function drawChrome() {
-  const s = state.settings, h = location.hash || '#/';
+  const s = state.settings || {}, h = location.hash || '#/';
   let waNum = String(s.wa || '').replace(/\D/g, '');
   if (waNum.length === 10 && waNum.startsWith('3')) waNum = '57' + waNum;
   const waUrl = waNum ? `https://wa.me/${waNum}` : '';
@@ -44,24 +44,8 @@ export function drawChrome() {
     document.getElementById('nav-wa')?.remove();
   }
 
-  // Botón flotante de WhatsApp en la esquina inferior derecha
-  let waBtn = document.getElementById('wa-float');
-  if (waUrl) {
-    if (!waBtn) {
-      waBtn = document.createElement('a');
-      waBtn.id = 'wa-float';
-      waBtn.className = 'wa-float';
-      waBtn.target = '_blank';
-      waBtn.rel = 'noopener';
-      waBtn.setAttribute('aria-label', 'Chatear por WhatsApp');
-      waBtn.innerHTML = `<svg viewBox="0 0 32 32" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M16.004 2.667C8.64 2.667 2.667 8.64 2.667 16c0 2.352.616 4.648 1.787 6.672L2.667 29.333l6.832-1.792A13.27 13.27 0 0 0 16.004 29.333C23.368 29.333 29.333 23.36 29.333 16S23.368 2.667 16.004 2.667zm0 24.22a10.9 10.9 0 0 1-5.557-1.52l-.4-.237-4.053 1.064 1.082-3.952-.26-.412a10.896 10.896 0 0 1-1.674-5.83c0-6.012 4.892-10.903 10.903-10.903 6.01 0 10.9 4.891 10.9 10.903 0 6.01-4.89 10.887-10.94 10.887zm5.98-8.163c-.328-.164-1.94-.957-2.24-1.066-.3-.11-.52-.164-.738.164-.22.328-.848 1.066-1.04 1.285-.19.22-.383.246-.71.082-.328-.164-1.384-.51-2.636-1.627-.974-.868-1.632-1.94-1.823-2.268-.19-.328-.02-.505.143-.668.148-.147.328-.383.492-.574.164-.19.22-.328.328-.546.11-.22.055-.41-.027-.574-.082-.164-.738-1.778-1.01-2.435-.267-.64-.538-.553-.738-.563l-.63-.01c-.22 0-.574.082-.875.41-.3.328-1.148 1.122-1.148 2.735s1.175 3.172 1.34 3.39c.164.22 2.313 3.532 5.603 4.953.782.338 1.393.54 1.87.69.785.25 1.5.215 2.065.13.63-.094 1.94-.793 2.213-1.56.273-.765.273-1.42.19-1.558-.08-.137-.3-.22-.628-.383z"/></svg>`;
-      document.body.appendChild(waBtn);
-    }
-    waBtn.href = waUrl;
-    waBtn.hidden = false;
-  } else if (waBtn) {
-    waBtn.hidden = true;
-  }
+  // Elimina cualquier botón flotante de WhatsApp si existía
+  document.querySelectorAll('#wa-float, .wa-float').forEach(el => el.remove());
 
   // Barra de juegos (si existe #strip en el DOM)
   const strip = $('#strip');
