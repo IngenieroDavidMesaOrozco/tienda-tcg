@@ -110,6 +110,19 @@ const itemsHtml = it => it.map(x => {
   return `<div class="row"><span>${esc(x.p.name)}${x.p.foil ? ' <span class="m">(Foil)</span>' : ''}<br><span class="m">${cop(unitPrice(x.p))}${maxNote}</span></span><span><button type="button" class="btn g" data-a="q:${esc(x.p.id)}:-1">-</button> ${x.q} <button type="button" class="btn g" data-a="q:${esc(x.p.id)}:1">+</button></span></div>`;
 }).join('');
 
+function transferAccountsHtml(s = {}) {
+  const nequi = s.nequi || '316 042 9565';
+  const bancolombia = s.bancolombia || 'Consultar por WhatsApp';
+  const llave = s.llave || '';
+  return `
+    <div class="card-item" style="padding:12px;border:1px solid var(--ln);border-radius:10px;margin:8px 0;background:rgba(255,255,255,.03)">
+      <b>Cuentas para transferencia</b>
+      <div class="m" style="margin-top:4px">
+        Nequi: <b>${esc(nequi)}</b> · Bancolombia: <b>${esc(bancolombia)}</b>${llave ? ` · Llave: <b>${esc(llave)}</b>` : ''}
+      </div>
+    </div>`;
+}
+
 export const updateBadge = () => {
   const b = $('#ncart');
   if (b) b.textContent = 'Carrito (' + cartCount() + ')';
@@ -173,15 +186,19 @@ export function openCart() {
   if (!it.length) {
     return modal.open('<h2>Carrito</h2><div class="em">Tu carrito está vacío.</div><button class="btn g" data-a="x">Cerrar</button>');
   }
-  const s = state.settings;
+  const s = state.settings || {};
   modal.open(`
     <h2>Tu pedido</h2>
     <div id="cart-items">${itemsHtml(it)}</div>
     <p><b>Total: <span id="cart-total">${cop(total(it))}</span></b></p>
+    <p class="m" style="margin:6px 0 10px">
+      Nota: el idioma, estado/condición, edición/set o espacios en el nombre pueden variar según disponibilidad.
+    </p>
     ${payBoxHtml(s, 'nequi')}
     <form class="f" id="cf" novalidate>
       <div class="r"><label>Nombre<input name="name" required></label><label>Teléfono<input name="phone" required></label></div>
       <label>Correo<input name="email" type="email" required></label>
+      ${transferAccountsHtml(s)}
       <div class="card-item" style="padding:12px;border:1px solid var(--ln);border-radius:10px;margin:8px 0;background:rgba(255,255,255,.03)">
         <b>Recogida en tienda: ${esc(PICKUP_STORE)}</b>
         <div class="m" style="margin-top:4px">${esc(PICKUP_ADDR)}</div>
