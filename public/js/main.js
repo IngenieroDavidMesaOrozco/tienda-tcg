@@ -31,6 +31,12 @@ function removeLegacyGameCards() {
   });
 }
 
+function removeFloatingWhatsapp() {
+  document.querySelectorAll(
+    '.wa-float, .whatsapp-float, [data-wa-float], a[href*="wa.me"][style*="position:fixed"], a[href*="wa.me"][style*="position: fixed"]'
+  ).forEach(el => el.remove());
+}
+
 async function route() {
   const [, a, b] = (location.hash.slice(1) || '/').split('/');
   if (a === 'encargos' && state.settings.showEncargos !== '0') return requestsView();
@@ -49,6 +55,7 @@ async function navigate() {
     removeLegacyGameCards();
     initCarousels();
     drawChrome();
+    removeFloatingWhatsapp();
     scrollTo(0, 0);
   };
   if (game && GAMES[game]) await playIntro(game, draw);
