@@ -112,7 +112,6 @@ const proofHtml = o => {
     </div>`;
 };
 
-// 1. Pestaña: Inventario
 const inventory = S => {
   const q = (S.q || '').trim().toLowerCase();
   const gf = S.gf || 'all';
@@ -251,7 +250,6 @@ const inventory = S => {
     </div>`;
 };
 
-// 2. Pestaña: Importar CSV
 const importTab = () => `
   <form class="f" id="imf">
     <p class="m">ManaBox: pestaña Colección, menú de arriba a la derecha, Exportar. Collectr y otras apps: exporta el CSV y súbelo aquí. Los archivos grandes (5,000+ filas) se importan automáticamente por lotes.</p>
@@ -262,15 +260,14 @@ const importTab = () => `
         <select name="mode">
           <option value="set">Reemplazar el stock con lo del archivo</option>
           <option value="add">Sumar al stock actual</option>
-          <option value="replace">Vaciar inventario y cargar solo este archivo</option>
+          <option value="replace">Vaciar inventario y cargar solo este archivo (destructivo)</option>
         </select>
       </label>
     </div>
-    <button class="btn">Importar</button>
+    <button type="submit" class="btn">Importar</button>
     <p class="m">Con ManaBox se descargan las imágenes y los precios en USD desde Card Kingdom (con Scryfall de respaldo). Puede tardar un par de minutos.</p>
   </form>`;
 
-// 3. Pestaña: Precios y dólar
 const pricingTab = S => {
   const c = S.pricing || { cond: {} };
   return `
@@ -303,7 +300,7 @@ const pricingTab = S => {
         }).join('')}
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn">Guardar precios</button>
+        <button type="submit" class="btn">Guardar precios</button>
         <button type="button" class="btn g" data-a="rate">Actualizar TRM ahora</button>
         <button type="button" class="btn g" data-a="prices">Actualizar precios USD (Card Kingdom)</button>
       </div>
@@ -311,7 +308,6 @@ const pricingTab = S => {
     </form>`;
 };
 
-// 4. Pestaña: Pedidos
 const orders = S => {
   const sorted = [...S.orders].sort((a, b) => (b.ts || 0) - (a.ts || 0));
   const doneList = sorted.filter(o => ORDER_DONE.includes(o.status));
@@ -339,7 +335,6 @@ const orders = S => {
   return `${doneBar(S, activeList.length, doneList.length)}${body}`;
 };
 
-// 5. Pestaña: Encargos
 const requests = S => {
   const sorted = [...S.requests].sort((a, b) => (b.ts || 0) - (a.ts || 0));
   const doneList = sorted.filter(r => REQ_DONE.includes(r.status));
@@ -369,7 +364,6 @@ const requests = S => {
   return `${doneBar(S, activeList.length, doneList.length)}${body}`;
 };
 
-// 6. Pestaña: Ofertas de venta
 const offers = S => {
   const sorted = [...S.offers].sort((a, b) => (b.ts || 0) - (a.ts || 0));
   const doneList = sorted.filter(f => OFFER_DONE.includes(f.status));
@@ -397,7 +391,6 @@ const offers = S => {
   return `${doneBar(S, activeList.length, doneList.length)}${body}`;
 };
 
-// 7. Pestaña: Ajustes
 const settings = S => {
   const s = S.settings || {};
   const chk = (k, label) => `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="${k}" value="1"${s[k] === '1' || s[k] === 1 || s[k] === true ? ' checked' : ''}>${label}</label>`;
@@ -421,11 +414,10 @@ const settings = S => {
         ${chk('showOp', 'Mostrar One Piece')}
         ${chk('showGrade', 'Mostrar calificación')}
       </div>
-      <button class="btn" style="margin-top:12px">Guardar ajustes</button>
+      <button type="submit" class="btn" style="margin-top:12px">Guardar ajustes</button>
     </form>`;
 };
 
-// Modal de crear / editar producto
 export const productForm = (p, id) => {
   const x = p || {};
   const prevSrc = resolveThumbSrc(x);
@@ -470,7 +462,7 @@ export const productForm = (p, id) => {
       <img id="pf-img-preview" src="${esc(prevSrc)}" alt="" style="max-height:180px;border-radius:8px;display:${prevSrc ? 'block' : 'none'}" onerror="this.style.display='none'">
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
         <button type="button" class="btn g" data-a="x">Cancelar</button>
-        <button class="btn">Guardar</button>
+        <button type="submit" class="btn">Guardar</button>
       </div>
     </form>`;
 };
