@@ -7,6 +7,9 @@ const SHOP_PAGE_SIZE = 20;
 
 let selectedType = 'all';
 let selectedColor = 'all';
+let selectedLang = 'all';
+let sortBy = 'newest'; // 'newest' | 'price_desc' | 'price_asc'
+let viewMode = 'grid'; // 'grid' | 'list'
 let shopPage = 1;
 let bgTimer = null;
 let bgPool = [];
@@ -104,11 +107,28 @@ const GAME_COLORS = {
   ]
 };
 
-/**
- * Extrae el UUID de Scryfall desde `p.sid` o desde la ruta local de la imagen.
- * @param {object} p Producto/carta.
- * @returns {string} UUID encontrado o cadena vacía.
- */
+const LANG_OPTIONS = [
+  { v: 'all', l: 'Idioma: Todos' },
+  { v: 'EN', l: 'EN' },
+  { v: 'ES', l: 'ES' },
+  { v: 'JP', l: 'JP' },
+  { v: 'PT', l: 'PT' },
+  { v: 'KO', l: 'KO' },
+  { v: 'FR', l: 'FR' },
+  { v: 'DE', l: 'DE' },
+  { v: 'IT', l: 'IT' }
+];
+
+/** Normaliza texto para búsquedas tolerantes a espacios y acentos. */
+function normText(v) {
+  return String(v || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function extractCardUuid(p) {
   if (p?.sid) return String(p.sid).trim();
   const raw = p?.img ? String(p.img).trim() : '';
@@ -116,23 +136,12 @@ function extractCardUuid(p) {
   return match ? match[1] : '';
 }
 
-/**
- * Construye la URL de respaldo en la API pública de Scryfall para una carta MTG.
- * @param {object} p Producto/carta.
- * @returns {string} URL de imagen de respaldo o cadena vacía.
- */
 function scryfallFallbackUrl(p) {
   const id = extractCardUuid(p);
   if (!id) return '';
   return `https://api.scryfall.com/cards/${encodeURIComponent(id)}?format=image&version=normal`;
 }
 
-/**
- * Resuelve la URL de imagen más confiable para mostrar una carta.
- * Prioriza el fallback de Scryfall cuando la ruta local apunta a un UUID cacheado.
- * @param {object} p Producto/carta.
- * @returns {string} URL de imagen final.
- */
 function resolveCardImg(p) {
   const rawImg = p?.img ? String(p.img).trim() : '';
   const fallback = scryfallFallbackUrl(p);
@@ -143,11 +152,6 @@ function resolveCardImg(p) {
   return fallback;
 }
 
-/**
- * Genera el HTML del panel de filtros (tipos y colores) según el juego activo.
- * @param {string} game Código del juego (`mtg`, `pkm`, `ygo`, `op`).
- * @returns {string} HTML del contenedor `#filter-panel`.
- */
 function renderFilterBar(game) {
   const types = GAME_FILTERS[game] || [];
   const colors = GAME_COLORS[game] || [];
@@ -167,28 +171,37 @@ function renderFilterBar(game) {
       }).join('')}</div>`
     : '';
 
-  return `<div class="filter-panel" id="filter-panel">${typeHtml}${colorHtml}</div>`;
+  const controlsHtml = `
+    <div class="shop-toolbar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-top:8px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <select id="shop-sort" aria-label="Ordenar por" style="padding:7px 10px;border-radius:10px;background:#141521;color:#fff;border:1px solid rgba(255,255,255,.16)">
+          <option value="newest"${sortBy === 'newest' ? ' selected' : ''}>Novedad</option>
+          <option value="price_desc"${sortBy === 'price_desc' ? ' selected' : ''}>Precio: mayor a menor</option>
+          <option value="price_asc"${sortBy === 'price_asc' ? ' selected' : ''}>Precio: menor a mayor</option>
+        </select>
+        <select id="shop-lang" aria-label="Filtrar por idioma" style="padding:7px 10px;border-radius:10px;background:#141521;color:#fff;border:1px solid rgba(255,255,255,.16)">
+          ${LANG_OPTIONS.map(o => `<option value="${o.v}"${selectedLang === o.v ? ' selected' : ''}>${esc(o.l)}</option>`).join('')}
+        </select>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button type="button" class="chip${viewMode === 'grid' ? ' active' : ''}" data-view-mode="grid">Cuadros</button>
+        <button type="button" class="chip${viewMode === 'list' ? ' active' : ''}" data-view-mode="list">Lista</button>
+      </div>
+    </div>`;
+
+  return `<div class="filter-panel" id="filter-panel" style="position:sticky;top:12px;z-index:20;backdrop-filter:blur(10px)">${typeHtml}${colorHtml}${controlsHtml}</div>`;
 }
 
-/**
- * Construye la etiqueta legible de los filtros activos para el encabezado de resultados.
- * @param {string} game Código del juego activo.
- * @returns {string} Etiqueta combinada o `'Todas'`.
- */
 function getActiveLabel(game) {
   const parts = [];
   const t = (GAME_FILTERS[game] || []).find(x => x.v === selectedType);
   if (t && t.v !== 'all') parts.push(t.l);
   const c = (GAME_COLORS[game] || []).find(x => x.v === selectedColor);
   if (c && c.v !== 'all') parts.push(c.l);
+  if (selectedLang !== 'all') parts.push(selectedLang);
   return parts.length ? parts.join(' - ') : 'Todas';
 }
 
-/**
- * Recolecta URLs únicas de imágenes de productos en stock para el carrusel del hero.
- * Omite imágenes marcadas como fallidas en `failedBgUrls`.
- * @returns {string[]} Lista de URLs válidas.
- */
 function getBgImages() {
   const seen = new Set();
   const out = [];
@@ -202,12 +215,6 @@ function getBgImages() {
   return out;
 }
 
-/**
- * Precarga una imagen en memoria con tiempo límite; si falla la agrega a `failedBgUrls`.
- * @param {string} src URL de la imagen.
- * @param {number} [timeoutMs=2500] Tiempo máximo de espera en milisegundos.
- * @returns {Promise<boolean>} `true` si cargó correctamente, `false` en error o timeout.
- */
 function preloadImage(src, timeoutMs = 2500) {
   return new Promise(resolve => {
     const img = new Image();
@@ -226,11 +233,6 @@ function preloadImage(src, timeoutMs = 2500) {
   });
 }
 
-/**
- * Precarga en lotes hasta 8 imágenes válidas para alimentar `bgPool` del carrusel.
- * Evita ejecuciones concurrentes mediante la bandera `bgWarming`.
- * @returns {Promise<void>}
- */
 async function warmBgPool() {
   if (bgWarming) return;
   bgWarming = true;
@@ -251,11 +253,6 @@ async function warmBgPool() {
   }
 }
 
-/**
- * Aplica un fotograma del carrusel al fondo del hero y a las tarjetas decorativas `.fan i`.
- * @param {string[]} imgs Lista base de URLs de respaldo.
- * @param {number} idx Índice actual de rotación.
- */
 function applyCarouselFrame(imgs, idx) {
   const heroEl = document.querySelector('.hero-bg-layer');
   const fanSlots = [...document.querySelectorAll('.hero .fan i')];
@@ -273,10 +270,6 @@ function applyCarouselFrame(imgs, idx) {
   });
 }
 
-/**
- * Inicia (o reinicia) el temporizador de rotación de imágenes de fondo del hero cada 4s.
- * Se detiene automáticamente si los elementos del hero ya no están en el DOM.
- */
 function startBgCarousel() {
   clearInterval(bgTimer);
   const rawImgs = getBgImages();
@@ -303,13 +296,6 @@ function startBgCarousel() {
   }, 4000);
 }
 
-/**
- * Normaliza una carta proveniente de la API externa al formato interno de producto.
- * Mantiene `encargo: true`, `_extra: true` y `source: 'api'` para seguimiento interno/admin.
- * @param {object} c Objeto crudo devuelto por el catálogo externo.
- * @param {string} game Código del juego asociado.
- * @returns {object} Carta normalizada.
- */
 function normalizeExtraCard(c, game) {
   const id = String(c.id || `ext-${game}-${encodeURIComponent(`${c.name || ''}-${c.set || ''}-${c.num || ''}`)}`);
   const price = Number(c.price) > 0 ? Number(c.price) : 5000;
@@ -337,13 +323,6 @@ function normalizeExtraCard(c, game) {
   };
 }
 
-/**
- * Renderiza el HTML de una tarjeta de producto en la grilla.
- * Para el cliente siempre se muestra de forma neutral (sin etiquetas de "Encargo").
- * @param {object} p Producto o carta.
- * @param {number} [i=0] Índice en la grilla (usado para variable CSS `--i`).
- * @returns {string} HTML del `<article>` o cadena vacía si no tiene stock/precio.
- */
 function cardHtml(p, i = 0) {
   if (!(p.stock > 0) || !(p.price > 0)) return '';
   const g = GAMES[p.game] || { short: '', color: '#444' };
@@ -356,51 +335,53 @@ function cardHtml(p, i = 0) {
   return `<article class="c" style="--i:${i};--g:${g.color}">
     <div class="art" data-open="${esc(p.id)}" style="cursor:pointer">${imgSrc ? `<div class="${p.foil ? 'is-foil' : ''}"><img src="${esc(imgSrc)}" alt="${esc(p.name)}" loading="lazy" style="object-fit:contain" onerror="${onErr}"></div>` : `<b>${esc(p.name)}</b>`}</div>
     <div class="info">
-      <h3 data-open="${esc(p.id)}" style="cursor:pointer">${esc(p.name)}</h3>
-      <p class="m">${esc(g.short)}, ${esc(p.set || '')}${p.num ? ' #' + esc(p.num) : ''}</p>
+      <h3 data-open="${esc(p.id)}" style="cursor:pointer">${esc(p.name)}${p.foil ? ' <span class="badge-foil">Foil</span>' : ''}</h3>
+      <p class="m">${esc(g.short)}, ${esc(p.set || '')}${p.num ? ' #' + esc(p.num) : ''}${p.lang ? ' · ' + esc(p.lang) : ''}</p>
       <div class="pr"><b>${cop(eff(p))}</b></div>
       <button type="button" class="btn" data-add-card="${esc(p.id)}">Agregar</button>
     </div>
   </article>`;
 }
 
-/**
- * Evalúa si un producto cumple con el filtro de color/tipo elemental seleccionado.
- * @param {object} p Producto o carta.
- * @param {string} game Código del juego (`mtg`, `pkm`, `op`).
- * @returns {boolean} `true` si coincide con el filtro activo.
- */
 function matchesColorFilter(p, game) {
   if (selectedColor === 'all') return true;
-  const hay = `${p.color || ''} ${p.colors || ''} ${p.type || ''} ${p.note || ''}`.toLowerCase();
+  const rawArr = Array.isArray(p.colors) ? p.colors : Array.isArray(p.color_identity) ? p.color_identity : [];
+  const tokens = [
+    ...rawArr.map(x => String(x).toUpperCase()),
+    ...String(p.color || '').toUpperCase().split(/[\s,;/]+/),
+    ...String(typeof p.colors === 'string' ? p.colors : '').toUpperCase().split(/[\s,;/]+/)
+  ].filter(Boolean);
+
   if (game === 'mtg') {
-    const map = {
-      'c:w': /\b(w|white|blanco)\b/i,
-      'c:u': /\b(u|blue|azul)\b/i,
-      'c:b': /\b(b|black|negro)\b/i,
-      'c:r': /\b(r|red|rojo)\b/i,
-      'c:g': /\b(g|green|verde)\b/i,
-      'c:c': /\b(c|colorless|incoloro)\b/i,
-      'c:m': /\b(m|multicolor)\b/i
-    };
-    return map[selectedColor] ? map[selectedColor].test(hay) : true;
+    if (selectedColor === 'c:m') return tokens.filter(t => ['W', 'U', 'B', 'R', 'G'].includes(t)).length >= 2;
+    if (selectedColor === 'c:c') return tokens.length === 0 || tokens.includes('C') || tokens.includes('COLORLESS');
+    const code = selectedColor.replace(/^c:/i, '').toUpperCase();
+    return tokens.includes(code);
   }
   if (game === 'pkm') {
-    const typeName = selectedColor.replace(/^types:/i, '');
-    return new RegExp(typeName, 'i').test(hay);
+    const typeName = normText(selectedColor.replace(/^types:/i, ''));
+    const hay = normText(`${p.color || ''} ${p.colors || ''} ${p.type || ''} ${p.note || ''}`);
+    return hay.includes(typeName);
   }
   if (game === 'op') {
-    return new RegExp(`\\b${selectedColor}\\b`, 'i').test(hay);
+    const target = normText(selectedColor);
+    return tokens.some(t => normText(t) === target) || normText(`${p.color || ''} ${p.type || ''}`).includes(target);
   }
   return true;
 }
 
-/**
- * Genera el bloque HTML de paginación inferior de la grilla.
- * @param {number} totalItems Cantidad total de resultados.
- * @param {number} page Página actual (base 1).
- * @returns {string} HTML del paginador o cadena vacía si cabe en una sola página.
- */
+function matchesLangFilter(p) {
+  if (selectedLang === 'all') return true;
+  return String(p.lang || 'EN').toUpperCase() === selectedLang;
+}
+
+function sortCards(list) {
+  const arr = [...list];
+  if (sortBy === 'price_desc') return arr.sort((a, b) => eff(b) - eff(a));
+  if (sortBy === 'price_asc') return arr.sort((a, b) => eff(a) - eff(b));
+  return arr.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+}
+
 function paginationHtml(totalItems, page) {
   const totalPages = Math.max(1, Math.ceil(totalItems / SHOP_PAGE_SIZE));
   if (totalPages <= 1) return '';
@@ -416,16 +397,8 @@ function paginationHtml(totalItems, page) {
     </div>`;
 }
 
-/**
- * Consulta `/api/catalog/search` para completar resultados cuando el inventario local
- * no llena una página completa. Agrega las cartas encontradas a `state.products`.
- * @param {string} game Código del juego.
- * @param {string} q Texto de búsqueda.
- * @param {string} type Filtro de tipo activo.
- * @returns {Promise<void>}
- */
 async function fetchExternalFallback(game, q, type) {
-  const key = `${game}|${type}|${q.toLowerCase()}`;
+  const key = `${game}|${type}|${normText(q)}`;
   if (key === externalKey || externalLoading) return;
   externalKey = key;
   externalLoading = true;
@@ -453,14 +426,9 @@ async function fetchExternalFallback(game, q, type) {
   }
 }
 
-/**
- * Construye el HTML de la grilla principal combinando stock local y fallback externo,
- * aplicando filtros de búsqueda, tipo, color y paginación.
- * @returns {string} HTML de encabezado, tarjetas y paginador.
- */
 export function gridHtml() {
   const { f, game } = state;
-  const q = (f.q || '').toLowerCase().trim();
+  const q = normText(f.q || '');
   const targetGame = game;
   if (!targetGame) return '';
 
@@ -474,15 +442,15 @@ export function gridHtml() {
         p.cat === 'sealed' ||
         p.cat === 'sellado' ||
         p.cat === 'precon' ||
-        /precon|mazo|deck|commander|bundle/i.test(`${p.name} ${p.set || ''} ${p.type || ''}`);
-      const matchesQuery = !q || `${p.name} ${p.set || ''}`.toLowerCase().includes(q);
-      return isSealedOrPrecon && matchesQuery && matchesColorFilter(p, targetGame);
+        /precon|mazo|deck|commander|bundle/i.test(normText(`${p.name} ${p.set || ''} ${p.type || ''}`));
+      const matchesQuery = !q || normText(`${p.name} ${p.set || ''}`).includes(q);
+      return isSealedOrPrecon && matchesQuery && matchesColorFilter(p, targetGame) && matchesLangFilter(p);
     });
     sectionTitle = `${GAMES[targetGame]?.short || ''} - Precons y sellados`;
   } else {
     matches = baseStock.filter(p => {
-      const matchesQuery = !q || `${p.name} ${p.set || ''} ${p.type || ''}`.toLowerCase().includes(q);
-      if (!matchesQuery || !matchesColorFilter(p, targetGame)) return false;
+      const matchesQuery = !q || normText(`${p.name} ${p.set || ''} ${p.type || ''}`).includes(q);
+      if (!matchesQuery || !matchesColorFilter(p, targetGame) || !matchesLangFilter(p)) return false;
       if (selectedType === 'r:mythic') return /mythic/i.test(p.rarity || '');
       if (selectedType === 'r:rare') return /rare/i.test(p.rarity || '');
       if (selectedType === 'is:commander') return /commander/i.test(`${p.type || ''} ${p.note || ''}`);
@@ -495,19 +463,21 @@ export function gridHtml() {
     sectionTitle = `${GAMES[targetGame]?.short || ''} - ${getActiveLabel(targetGame)}`;
   }
 
-  let combined = [...matches];
+  let combined = sortCards(matches);
   if (matches.length < SHOP_PAGE_SIZE && selectedType !== 'local:precon') {
     const key = `${targetGame}|${selectedType}|${q}`;
     if (key !== externalKey) {
       queueMicrotask(() => fetchExternalFallback(targetGame, f.q || '', selectedType));
     }
-    const existingKeys = new Set(matches.map(p => `${(p.name || '').toLowerCase()}|${(p.set || '').toLowerCase()}`));
-    const extraMatches = externalCards
-      .filter(c => c.game === targetGame)
-      .filter(c => !q || `${c.name} ${c.set || ''} ${c.type || ''}`.toLowerCase().includes(q))
-      .filter(c => !existingKeys.has(`${(c.name || '').toLowerCase()}|${(c.set || '').toLowerCase()}`))
-      .slice(0, SHOP_PAGE_SIZE - matches.length);
-    combined = [...matches, ...extraMatches];
+    const existingKeys = new Set(matches.map(p => `${normText(p.name)}|${normText(p.set)}`));
+    const extraMatches = sortCards(
+      externalCards
+        .filter(c => c.game === targetGame)
+        .filter(c => !q || normText(`${c.name} ${c.set || ''} ${c.type || ''}`).includes(q))
+        .filter(c => matchesColorFilter(c, targetGame) && matchesLangFilter(c))
+        .filter(c => !existingKeys.has(`${normText(c.name)}|${normText(c.set)}`))
+    ).slice(0, SHOP_PAGE_SIZE - matches.length);
+    combined = [...combined, ...extraMatches];
   }
 
   const totalPages = Math.max(1, Math.ceil(combined.length / SHOP_PAGE_SIZE));
@@ -524,10 +494,6 @@ export function gridHtml() {
     + paginationHtml(combined.length, shopPage);
 }
 
-/**
- * Renderiza la sección "Últimas llegadas" en la página de inicio con el stock local más reciente.
- * @returns {string} HTML de la sección o cadena vacía si no hay inventario.
- */
 function latestAddedHtml() {
   const allStock = state.products
     .filter(p => p.stock > 0 && p.price > 0 && !p._extra)
@@ -540,11 +506,6 @@ function latestAddedHtml() {
   </div>`;
 }
 
-/**
- * Renderiza el banner hero principal con carrusel de fondo y botones de categorías.
- * Destaca el botón de Pokémon (`pkm`) con la clase primaria `btn`.
- * @returns {string} HTML del hero.
- */
 const hero = () => {
   const s = state.settings || {};
   const imgs = getBgImages();
@@ -583,34 +544,20 @@ const hero = () => {
   </section>`;
 };
 
-/**
- * Renderiza el encabezado compacto para la vista de catálogo de un juego específico.
- * @param {object} g Configuración del juego obtenida de `GAMES`.
- * @returns {string} HTML de la cabecera `.ghero`.
- */
 const gameHero = g => `<section class="ghero" style="--c:${g.color}"><h1>${esc(g.name)}</h1><p>${GAME_DESC[state.game] || ''}</p></section>`;
 
-/**
- * Renderiza la franja de confianza (pagos, recogida en tienda y compra de cartas).
- * @returns {string} HTML de la sección `.trust`.
- */
 const trust = () => `<section class="trust">
   <div><b>Pago por transferencia</b><span class="m">Nequi y Bancolombia directo</span></div>
   <div><b>Recogida en tienda</b><span class="m">Oriente TCG - Calle 59 #38-55, Piso 2, Local 204</span></div>
   <div><b>Compramos tus cartas</b><span class="m">Mándanos una foto y te ofrecemos</span></div>
 </section>`;
 
-/**
- * Vista principal de la tienda.
- * Sin `game` válido muestra la portada (`hero`, `latestAddedHtml`, `trust`);
- * con un juego válido resetea filtros/búsqueda al cambiar y muestra el catálogo.
- * @param {string} [game] Código del juego a renderizar.
- * @returns {Promise<string>} HTML completo de la vista.
- */
 export async function shopView(game) {
   if (state.game !== game) {
     selectedType = 'all';
     selectedColor = 'all';
+    selectedLang = 'all';
+    sortBy = 'newest';
     shopPage = 1;
     externalCards = [];
     externalKey = '';
@@ -631,14 +578,9 @@ export async function shopView(game) {
     <input id="q" type="search" placeholder="Buscar por nombre o set..." value="${esc(f.q)}" aria-label="Buscar" style="width:100%">
   </div>
   ${renderFilterBar(game)}
-  <div class="grid" id="grid">${gridHtml()}</div>`;
+  <div class="grid${viewMode === 'list' ? ' is-list' : ''}" id="grid">${gridHtml()}</div>`;
 }
 
-/**
- * Abre el modal de detalle de una carta, permitiendo alternar entre variantes Normal/Foil
- * si existe una carta gemela en `state.products`.
- * @param {object} p Producto o carta seleccionada.
- */
 function openCardModal(p) {
   if (!p || !(p.stock > 0) || !(p.price > 0)) return;
   document.getElementById('card-modal')?.remove();
@@ -690,21 +632,28 @@ function openCardModal(p) {
   document.body.appendChild(el);
 }
 
-/**
- * Reinicia la paginación a la página 1 y vuelve a renderizar la barra de filtros y la grilla.
- */
 function refreshFiltersAndGrid() {
   shopPage = 1;
   const fp = document.getElementById('filter-panel');
   if (fp && state.game) fp.outerHTML = renderFilterBar(state.game);
   const gEl = document.getElementById('grid');
-  if (gEl) gEl.innerHTML = gridHtml();
+  if (gEl) {
+    gEl.classList.toggle('is-list', viewMode === 'list');
+    gEl.innerHTML = gridHtml();
+  }
 }
 
-/**
- * Delegación global de clics para agregar cartas, paginar, filtrar por tipo/color
- * y abrir el modal de detalle.
- */
+document.addEventListener('change', (e) => {
+  if (!e.target) return;
+  if (e.target.id === 'shop-sort') {
+    sortBy = e.target.value || 'newest';
+    refreshFiltersAndGrid();
+  } else if (e.target.id === 'shop-lang') {
+    selectedLang = e.target.value || 'all';
+    refreshFiltersAndGrid();
+  }
+});
+
 document.addEventListener('click', (e) => {
   const addCardBtn = e.target.closest('[data-add-card]');
   if (addCardBtn) {
@@ -718,6 +667,12 @@ document.addEventListener('click', (e) => {
     } else {
       addToCart(id);
     }
+    return;
+  }
+  const modeBtn = e.target.closest('[data-view-mode]');
+  if (modeBtn) {
+    viewMode = modeBtn.dataset.viewMode === 'list' ? 'list' : 'grid';
+    refreshFiltersAndGrid();
     return;
   }
   const pageBtn = e.target.closest('[data-shop-page]');
@@ -750,9 +705,6 @@ document.addEventListener('click', (e) => {
   }
 });
 
-/**
- * Reinicia la paginación a la página 1 cada vez que cambia el texto del buscador `#q`.
- */
 document.addEventListener('input', (e) => {
   if (e.target && e.target.id === 'q') {
     shopPage = 1;
