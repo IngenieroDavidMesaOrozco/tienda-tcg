@@ -36,12 +36,19 @@ const pricingView = () => ({ ...pricing(), rate: currentRate(), trm: read('rate'
 
 const PRODUCT_IMG_DIR = path.join(config.publicDir, 'img', 'cards');
 
+class ValidationError extends Error {
+  constructor(message, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
 function saveProductImageDataUrl(img) {
   if (typeof img !== 'string' || !img.startsWith('data:image/')) return img;
   const mt = /^data:image\/(jpeg|png|webp|gif|avif);base64,(.+)$/i.exec(img);
-  if (!mt) throw new Error('Formato de imagen no válido. Usa JPG, PNG o WebP.');
+  if (!mt) throw new ValidationError('Formato de imagen no válido. Usa JPG, PNG o WebP.');
   const buf = Buffer.from(mt[2], 'base64');
-  if (buf.length > 6e6) throw new Error('La imagen pesa más de 6 MB.');
+  if (buf.length > 6e6) throw new ValidationError('La imagen pesa más de 6 MB.');
   const ext = mt[1].toLowerCase() === 'jpeg' ? 'jpg' : mt[1].toLowerCase();
   fs.mkdirSync(PRODUCT_IMG_DIR, { recursive: true });
   const fileName = `${uid('img')}.${ext}`;
@@ -69,6 +76,7 @@ function normalizeProof(proof, order = null) {
 
 function normalizeProductPatch(raw = {}, existing = null) {
   const out = { ...raw };
+  delete out.id;
   if ('game' in out) {
     const g = String(out.game || '').trim().toLowerCase();
     out.game = VALID_GAMES.has(g) ? g : (existing?.game || 'mtg');
@@ -77,7 +85,11 @@ function normalizeProductPatch(raw = {}, existing = null) {
   if ('manual' in out) out.manual = Math.max(0, Number(out.manual) || 0);
   if ('disc' in out) out.disc = Math.min(90, Math.max(0, Number(out.disc) || 0));
   if ('usd' in out) {
-    out.usd = out.usd === '' || out.usd == null ? null : Number(out.usd);
+    const n = Number(out.usd);
+    out.usd = out.usd === '' || out.usd == null || Number.isNaN(n) ? null : n;
+  }
+  if ('foil' in out) {
+    out.foil = out.foil === true || out.foil === 1 || out.foil === '1' || out.foil === 'true';
   }
   if (!existing && !out.addedAt) out.addedAt = Date.now();
   return out;
@@ -136,8 +148,8 @@ export async function adminRoutes(q, r, p, b) {
     }
     if (col === 'refresh' && m === 'POST') {
       if (key === 'rate') { await updateRate(); clearCatalogCache(); }
-      else if (key === 'prices') return json(r, 200, { updated: await refreshPrices() });
-      else if (key === 'images') return json(r, 200, { updated: await fillImages() });
+      else if (key === 'prices') { const updated = await refreshPrices(); clearCatalogCache(); return json(r, 200, { updated }); }
+      else if (key === 'images') { const updated = await fillImages(); clearCatalogCache(); return json(r, 200, { updated }); }
       else if (key === 'ck') {
         const info = await refreshCardKingdomCache();
         clearCatalogCache();
@@ -179,7 +191,8 @@ export async function adminRoutes(q, r, p, b) {
       return json(r, 200, { ...updated, proof: normalizeProof(updated.proof, updated) });
     }
     if (m === 'PUT') {
-      let body = { ...b };
+      if (!key) return json(r, 400, { error: 'Falta el ID del registro' });
+      let body = { ...(b && typeof b === 'object' ? b : {}) };
       const list = read(col), i = list.findIndex(x => x.id === key);
       if (col === 'products') {
         if (body.img) body.img = saveProductImageDataUrl(body.img);
@@ -189,7 +202,7 @@ export async function adminRoutes(q, r, p, b) {
       else list[i] = { ...list[i], ...body, id: key };
       write(col, list);
       if (col === 'products') clearCatalogCache();
-      return json(r, 200, { ok: 1, img: body.img });
+      return json(r, 200, { ok: 1, id: key, img: body.img });
     }
     if (m === 'DELETE') {
       if (!key) write(col, []);
@@ -200,6 +213,7 @@ export async function adminRoutes(q, r, p, b) {
     json(r, 405, { error: 'Método no permitido' });
   } catch (e) {
     console.error('[adminRoutes error]:', col, m, e);
-    json(r, 502, { error: e.message });
+    const status = e instanceof ValidationError ? e.status : 502;
+    json(r, status, { error: e.message });
   }
 }
